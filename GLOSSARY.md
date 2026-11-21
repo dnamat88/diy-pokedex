@@ -35,6 +35,10 @@ The outcome of a Recognition that finds no Species in the Frame.
 **Confidence**:
 How sure a Recognition is of its Match.
 
+**Uncertain match**:
+A Match whose Confidence is below the threshold. It is still a Match, never a No match: its Card is shown and read aloud, marked as uncertain.
+_Avoid_: Weak match, Guess
+
 **Scan failure**:
 A Scan that could not complete, such as no network, exhausted quota or a broken camera. Distinct from a No match: nothing was looked at, rather than nothing was found.
 _Avoid_: Error
