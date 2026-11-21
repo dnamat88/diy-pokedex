@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- PROTOTYPE - throwaway. Open with a double-click; clips are in ./out (run render.py first). -->
+<meta charset="utf-8">
+<title>Robot effect - listening test</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 16px; background: #fafafa; color: #222; }
+  h2 { margin-top: 2rem; }
+  .row { display: grid; grid-template-columns: 220px 1fr; align-items: center; gap: 12px; margin: 8px 0; }
+  small { color: #666; display: block; }
+</style>
+<h1>Robot effect - listening test</h1>
+<p>Same invented sentence, pure Voice vs three robot variants. Effects are applied per sentence chunk, in process, as the Narrator would.</p>
+<div id="app"></div>
+<script>
+  const variants = [
+    ["A-pure", "Pure Piper Voice, no effect"],
+    ["B-ring40", "Ring modulation 40 Hz, 60% wet: classic robot"],
+    ["C-ring30-metal", "Light ring mod 30 Hz (35%) + 12 ms metallic resonance"],
+    ["D-radio-chorus-echo", "300-3400 Hz band + chorus + 70 ms echo: device speaker"],
+  ];
+  const app = document.getElementById("app");
+  for (const [lang, label] of [["it", "Italiano (paola)"], ["itm", "Italiano (riccardo, x_low)"], ["en", "English (joe)"]]) {
+    app.insertAdjacentHTML("beforeend", `<h2>${label}</h2>`);
+    for (const [v, desc] of variants) {
+      app.insertAdjacentHTML("beforeend",
+        `<div class="row"><div><b>${v}</b><small>${desc}</small></div>
+         <audio controls preload="none" src="out/${lang}-${v}.wav"></audio></div>`);
+    }
+  }
+</script>
