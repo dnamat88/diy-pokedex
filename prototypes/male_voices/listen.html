@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Male voices (PROTOTYPE)</title>
+<style>body{font:16px system-ui;max-width:760px;margin:2em auto;padding:0 16px}td,th{padding:.4em .6em;text-align:left}tr:nth-child(even){background:#8881}audio{height:32px}small{color:#888}</style>
+<h1>Which male voice for English and French?</h1>
+<p><small>PROTOTYPE, throwaway. Same invented sentence per Language, rendered on the reference Pi 3B+ (throttled to 1.2 GHz). RTF &lt; 1 = faster than real time.</small></p>
+<h2>English</h2>
+<p><i>Sparklet, the Flash Pokémon. It lives in damp caves and stores electricity in its tail. When frightened, it gives off a blinding glow.</i></p>
+<table><tr><th>Voice</th><th>Dataset licence</th><th>RTF</th><th>RAM</th><th></th></tr>
+<tr><td>joe (US)</td><td>CC0</td><td>0.95</td><td>222 MB</td><td><audio controls src="out/en_US-joe-medium.wav"></audio></td></tr>
+<tr><td>mike (US)</td><td>CC0</td><td>1.00</td><td>215 MB</td><td><audio controls src="out/en_US-mike-medium.wav"></audio></td></tr>
+<tr><td>bryce (US)</td><td>public domain</td><td>0.95</td><td>241 MB</td><td><audio controls src="out/en_US-bryce-medium.wav"></audio></td></tr>
+<tr><td>john (US)</td><td>public domain</td><td>0.96</td><td>229 MB</td><td><audio controls src="out/en_US-john-medium.wav"></audio></td></tr>
+<tr><td>norman (US)</td><td>public domain</td><td>1.27</td><td>214 MB</td><td><audio controls src="out/en_US-norman-medium.wav"></audio></td></tr>
+<tr><td>northern_english_male (GB)</td><td>CC BY-SA 4.0</td><td>1.00</td><td>191 MB</td><td><audio controls src="out/en_GB-northern_english_male-medium.wav"></audio></td></tr>
+</table>
+<h2>French</h2>
+<p><i>Étincelin, le Pokémon Éclair. Il vit dans les grottes humides et accumule l'électricité dans sa queue. Quand il a peur, il émet une lueur aveuglante.</i></p>
+<table><tr><th>Voice</th><th>Dataset licence</th><th>RTF</th><th>RAM</th><th></th></tr>
+<tr><td>tom (44.1 kHz)</td><td>AGPLv3</td><td>1.79</td><td>329 MB</td><td><audio controls src="out/fr_FR-tom-medium.wav"></audio></td></tr>
+<tr><td>upmc / pierre</td><td>CC BY-SA 4.0</td><td>0.97</td><td>235 MB</td><td><audio controls src="out/fr_FR-upmc-medium.wav"></audio></td></tr>
+<tr><td>gilles (low, 16 kHz)</td><td>CC0</td><td>0.73</td><td>193 MB</td><td><audio controls src="out/fr_FR-gilles-low.wav"></audio> <small>nasal vowel mark missing from its phoneme map</small></td></tr>
+</table>
