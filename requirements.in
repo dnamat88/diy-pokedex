@@ -1,2 +1,8 @@
 # Runtime dependencies. Exact pins; the hashed lock is requirements.lock.
 pillow==12.1.1
+# Speech: Piper is GPL-3.0, installed separately (see CREDITS.md); the repo's
+# MIT covers our code only. Also installed on a PC, for the opt-in Piper test.
+piper-tts==1.8.0
+# The ST7789 display driver (MIT) and its GPIO/SPI libraries: on the device only.
+# picamera2 is not here: it comes from Raspberry Pi OS (apt python3-picamera2).
+st7789==1.0.1 ; sys_platform == "linux" and platform_machine == "aarch64"

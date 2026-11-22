@@ -45,12 +45,21 @@ data_dir = "~/.local/share/pokedex"  # Dex, Reading cache, setup.log
 cache_cap_mb = 500
 
 [button]
-gpio_pin = 17  # BCM numbering; match your wiring
+gpio_pin = 17  # BCM numbering; match your wiring. Wired to ground: pressed = low.
 
 [display]
-width = 240
+# The reference panel: a 2" ST7789 IPS display, 320×240. The screens are
+# 240×240 and are centred on it. A 240×240 panel: set width = height = 240.
+width = 320
 height = 240
-rotation = 0  # degrees: 0 | 90 | 180 | 270
+rotation = 180  # degrees: 0 | 180 (90 | 270 only on a square panel); tune on the device
+invert = true   # IPS panels need it; colours look like a negative otherwise
+spi_port = 0
+spi_cs = 0      # chip select: 0 = CE0 (BCM 8)
+spi_speed_hz = 60_000_000
+dc_pin = 25         # BCM numbering; match your wiring
+reset_pin = 27
+backlight_pin = 24  # not 18: the I2S amplifier uses 18, 19 and 21
 
 [audio]
 device = "default"  # ALSA device name

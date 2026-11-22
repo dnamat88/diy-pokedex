@@ -29,6 +29,7 @@ select = ["E", "F", "W", "I", "B", "UP", "TID"]
 [tool.ruff.lint.flake8-tidy-imports]
 banned-module-level-imports = [
     "gpiod",
+    "gpiodevice",
     "gpiozero",
     "libcamera",
     "lgpio",
@@ -43,6 +44,7 @@ banned-module-level-imports = [
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "gpiod".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"gpiodevice".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
 "gpiozero".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
 "libcamera".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
 "lgpio".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
