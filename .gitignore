@@ -6,3 +6,4 @@ build/
 config.toml
 .pytest_cache/
 .ruff_cache/
+.privacy-terms

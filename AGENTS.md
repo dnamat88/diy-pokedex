@@ -30,3 +30,4 @@ To change a dependency, edit `requirements.in` / `requirements-dev.in` and regen
 - Hardware, network and time go through the nine ports in `pokedex/ports.py`; fakes are in `tests/fakes.py`. Real adapters live in `pokedex/adapters/` and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
 - Only `pokedex/config.py` reads `config.toml`; pass `Config` parts in.
 - Tests and fixtures never contain Nintendo/TPC content: invented text and code-generated images only.
+- Nothing private in files, commit messages or PR text (no real names, hostnames, private IPs, home paths, personal emails): the privacy scan fails CI. See `docs/privacy-scan.md`.

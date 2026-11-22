@@ -1,0 +1,9 @@
+#!/bin/sh
+# Privacy scan of the commit message (ADR 0002). Install: see docs/privacy-scan.md.
+set -e
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "commit-msg: gitleaks not found; install it (docs/privacy-scan.md)" >&2
+    exit 1
+fi
+gitleaks stdin --redact --no-banner < "$1"
+.venv/bin/python scripts/privacy_scan.py --message-file "$1"
