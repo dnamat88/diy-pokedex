@@ -25,6 +25,8 @@ class UiText:
     hold_still: str
     looking: str
     press_to_scan_again: str
+    loading_voice: str  # Card footer: the Reading waits for its Voice to load
+    reading: str  # Card footer: the Reading is in progress
     form_unknown: str
     no_pokemon_found: str
     press_to_try_again: str
@@ -46,6 +48,8 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Hold still…",
         looking="Looking…",
         press_to_scan_again="Press to scan again",
+        loading_voice="Loading voice…",
+        reading="Reading…",
         form_unknown="Form unknown",
         no_pokemon_found="No Pokémon found",
         press_to_try_again="Press to try again",
@@ -69,6 +73,8 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Ne bouge pas…",
         looking="Recherche…",
         press_to_scan_again="Appuie pour rescanner",
+        loading_voice="Chargement de la voix…",
+        reading="Lecture…",
         form_unknown="Forme inconnue",
         no_pokemon_found="Aucun Pokémon trouvé",
         press_to_try_again="Appuie pour réessayer",
@@ -92,6 +98,8 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Fermo…",
         looking="Cerco…",
         press_to_scan_again="Premi per una nuova scansione",
+        loading_voice="Carico la voce…",
+        reading="Lettura…",
         form_unknown="Forma sconosciuta",
         no_pokemon_found="Nessun Pokémon trovato",
         press_to_try_again="Premi per riprovare",

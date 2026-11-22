@@ -2,8 +2,10 @@
 
 Read the golden PNGs next to these tests to see each screen:
 tests/goldens/scan_capture-<language>.png ("Hold still…"),
-tests/goldens/scan_recognition-<language>.png ("Looking…") and
-tests/goldens/card-<language>.png (the invented Species at Dex number 42).
+tests/goldens/scan_recognition-<language>.png ("Looking…"),
+tests/goldens/card_reading-<language>.png (the invented Species at Dex number 42, while
+its Description is read aloud) and tests/goldens/card-<language>.png (the same Card once
+the Reading is over).
 """
 
 import json
@@ -25,7 +27,9 @@ MOSSLING_REPLY = json.dumps(
 )
 assert MOSSLING == 42
 
-HOLD_STILL, LOOKING, CARD = 2, 3, 4  # indexes into what the display showed
+# Indexes into what the display showed, after Starting up and Idle (twice: see harness):
+# "Hold still…", "Looking…", the Card while its Reading plays, the Card once it is over.
+HOLD_STILL, LOOKING, CARD_READING, CARD = 3, 4, 5, 6
 
 
 @pytest.mark.parametrize("language", list(Language))
@@ -42,7 +46,8 @@ def test_a_press_on_idle_shows_hold_still_then_looking_then_the_card(
         golden(shown[HOLD_STILL], f"scan_capture-{language}")
         golden(shown[LOOKING], f"scan_recognition-{language}")
         # Artwork, name and types in the Active Language; Dex number #0042 from the Dex,
-        # not the 7 in the model's reply; footer "Press to scan again".
+        # not the 7 in the model's reply; footer "Reading…", then "Press to scan again".
+        golden(shown[CARD_READING], f"card_reading-{language}")
         golden(shown[CARD], f"card-{language}")
 
 

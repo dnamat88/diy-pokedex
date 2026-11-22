@@ -4,8 +4,14 @@
 hardware or blocks. The runtime feeds it events and carries out the effects it
 returns. Ported from the ``ScreenModel`` reducer of the screen-states prototype
 (branch ``prototype/screen-states``). This slice covers Starting up, Idle, the
-Scan in progress, the Card, No match and Scan failure, the Hold that
-switches the Active Language, and the Long hold that starts Shutdown.
+Scan in progress, the Card with its Reading, No match and Scan failure, the
+Hold that switches the Active Language, and the Long hold that starts Shutdown.
+
+Device asks for the Active Language's Voice at boot and starts a Reading as
+soon as a Card is on screen, without waiting for the Voice: the Narrator
+decides when the Reading can play. Device only follows what the Narrator
+reports, to show "…" in the chip while a Voice loads and the Reading state in
+the Card's footer.
 
 Device keeps the time of the last ``Tick``, so a No match or Scan failure
 message knows when to give way to Idle, the Language toast when to go, and
@@ -83,8 +89,41 @@ class ScanFailed:
     cause: Cause
 
 
+@dataclass(frozen=True)
+class VoiceLoading:
+    """The Narrator started loading the Voice for ``language``."""
+
+    language: Language
+
+
+@dataclass(frozen=True)
+class VoiceReady:
+    """The Voice for ``language`` is loaded."""
+
+    language: Language
+
+
+@dataclass(frozen=True)
+class ReadingFinished:
+    """The Reading ``reading_id`` is over: played to the end, or ``stopped`` before it."""
+
+    reading_id: int
+    stopped: bool
+
+
 type Event = (
-    Tick | CameraReady | Press | Hold | LongHold | HoldProgress | Captured | Recognised | ScanFailed
+    Tick
+    | CameraReady
+    | Press
+    | Hold
+    | LongHold
+    | HoldProgress
+    | Captured
+    | Recognised
+    | ScanFailed
+    | VoiceLoading
+    | VoiceReady
+    | ReadingFinished
 )
 
 
@@ -96,6 +135,7 @@ class Render:
     screen: ScreenState
     language: Language
     overlay: Overlay | None = None
+    voice_loading: bool = False  # "…" in the chip
 
 
 @dataclass(frozen=True)
@@ -114,11 +154,32 @@ class StartScan:
 
 
 @dataclass(frozen=True)
+class LoadVoice:
+    """Load the Voice for ``language`` in the background, through the Narrator."""
+
+    language: Language
+
+
+@dataclass(frozen=True)
+class StartReading:
+    """Read ``entry``'s Description aloud; the Narrator replies with ``ReadingFinished``."""
+
+    reading_id: int
+    entry: Entry
+    language: Language
+
+
+@dataclass(frozen=True)
+class StopReading:
+    """Stop the Reading in progress at once."""
+
+
+@dataclass(frozen=True)
 class PowerOff:
     """Shut the device down, through the Power port. The last effect Device ever gives."""
 
 
-type Effect = Render | StartCamera | StartScan | PowerOff
+type Effect = Render | StartCamera | StartScan | LoadVoice | StartReading | StopReading | PowerOff
 
 
 # ---- state ----
@@ -139,6 +200,8 @@ class State:
     hold_percent: int | None = None
     toast_until: float | None = None  # when the Language toast goes; None when there is none
     power_off_at: float = 0.0  # during Shutdown, when "Turning off…" gives way to black
+    voice_loading: bool = False  # the Narrator is loading a Voice
+    reading_id: int = 0  # the most recent Reading; a ReadingFinished for any other is dropped
 
 
 def start(
@@ -157,8 +220,9 @@ def start(
         message_timeout_s=message_timeout_s,
         toast_s=toast_s,
         turning_off_s=turning_off_s,
+        voice_loading=True,  # asked for just below
     )
-    return state, [_render(state), StartCamera()]
+    return state, [_render(state), StartCamera(), LoadVoice(language)]
 
 
 def step(state: State, event: Event) -> tuple[State, list[Effect]]:
@@ -169,13 +233,15 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
         case ShuttingDown() | Off(), _:
             return state, []
         case _, LongHold():
+            stop = _stop_reading(state)
             state = replace(
                 state,
                 hold_percent=None,
                 toast_until=None,
                 power_off_at=state.now + state.turning_off_s,
             )
-            return _show(state, ShuttingDown())
+            new, effects = _show(state, ShuttingDown())
+            return new, [*stop, *effects]
         case _, Tick(now):
             new = replace(state, now=now)
             if isinstance(new.screen, NoMatchMessage | ScanFailureMessage) and (
@@ -184,18 +250,20 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
                 new = replace(new, screen=Idle())
             if new.toast_until is not None and now >= new.toast_until:
                 new = replace(new, toast_until=None)
-            if _render(new) == _render(state):
-                return new, []
-            return new, [_render(new)]
+            return _rerender(state, new)
+        case _, VoiceLoading() | VoiceReady():
+            return _rerender(state, replace(state, voice_loading=isinstance(event, VoiceLoading)))
+        case Card(reading=True) as card, ReadingFinished(reading_id) if (
+            reading_id == state.reading_id
+        ):
+            return _show(state, replace(card, reading=False))
         case StartingUp(), CameraReady():
             return _show(state, Idle())
         case StartingUp(), Hold() | HoldProgress():
             return state, []
         case _, HoldProgress(_, progress):
-            new = replace(state, hold_percent=round(100 * progress))
-            if _render(new) == _render(state):  # the bar has not moved
-                return new, []
-            return new, [_render(new)]
+            # Redrawn only when the bar moves.
+            return _rerender(state, replace(state, hold_percent=round(100 * progress)))
         case _, Hold():
             state = replace(
                 state,
@@ -205,19 +273,41 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
             )
             return state, [_render(state)]
         case Idle() | Card() | NoMatchMessage() | ScanFailureMessage(), Press():
+            stop = _stop_reading(state)
             scan_id = state.scan_id + 1
             new, effects = _show(replace(state, scan_id=scan_id), ScanInProgress(ScanStep.CAPTURE))
-            return new, [*effects, StartScan(scan_id)]
+            return new, [*stop, *effects, StartScan(scan_id)]
         case ScanInProgress(ScanStep.CAPTURE), Captured(scan_id) if scan_id == state.scan_id:
             return _show(state, ScanInProgress(ScanStep.RECOGNITION))
         case ScanInProgress(), Recognised(scan_id, entries, uncertain) if scan_id == state.scan_id:
             if entries is None:
                 return _show_message(state, NoMatchMessage())
-            return _show(state, Card(entries, uncertain=uncertain))
+            reading_id = state.reading_id + 1
+            new, effects = _show(
+                replace(state, reading_id=reading_id), Card(entries, uncertain, reading=True)
+            )
+            read = StartReading(reading_id, entries[state.language], state.language)
+            return new, [*effects, read]
         case ScanInProgress(), ScanFailed(scan_id, cause) if scan_id == state.scan_id:
             return _show_message(state, ScanFailureMessage(cause))
         case _:
             return state, []
+
+
+def _stop_reading(state: State) -> list[Effect]:
+    """``StopReading`` if a Reading is in progress, to go before leaving its Card."""
+    match state.screen:
+        case Card(reading=True):
+            return [StopReading()]
+        case _:
+            return []
+
+
+def _rerender(old: State, new: State) -> tuple[State, list[Effect]]:
+    """Move to ``new``, redrawing only if the screen would look different."""
+    if _render(new) == _render(old):
+        return new, []
+    return new, [_render(new)]
 
 
 def _show_message(state: State, message: Message) -> tuple[State, list[Effect]]:
@@ -231,7 +321,7 @@ def _show(state: State, screen: ScreenState) -> tuple[State, list[Effect]]:
 
 
 def _render(state: State) -> Render:
-    return Render(state.screen, state.language, _overlay(state))
+    return Render(state.screen, state.language, _overlay(state), state.voice_loading)
 
 
 def _overlay(state: State) -> Overlay | None:

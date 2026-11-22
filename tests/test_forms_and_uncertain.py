@@ -20,8 +20,7 @@ from pokedex.language import Language
 from tests.conftest import Golden
 from tests.fakes import FakePorts
 from tests.harness import boot_to_idle, press, running
-
-CARD = 4  # index into what the display showed: Starting up, Idle, Hold still, Looking, Card
+from tests.test_scan import CARD
 
 
 def scan(
@@ -31,7 +30,7 @@ def scan(
     reply: dict[str, Any],
     language: Language = Language.EN,
 ) -> Image.Image:
-    """Boot, Press once with ``reply`` from the model, and return the Card shown."""
+    """Boot, Press once with ``reply`` from the model, and return the Card once read."""
     fakes.vision.replies.append(json.dumps(reply))
     with running(config, fakes, dex, boot=language):
         boot_to_idle(fakes)

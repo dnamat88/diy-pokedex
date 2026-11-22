@@ -1,14 +1,23 @@
-"""Device: replies for a Scan that is no longer expected are dropped.
+"""Device: replies for a Scan or a Reading that is no longer expected are dropped.
 
-A stale reply cannot happen yet through the button alone (a Press during a
-Scan is ignored), so this delicate rule is checked on ``step`` directly.
+A stale reply is hard or impossible to cause through the button alone (a Press
+during a Scan is ignored), so this delicate rule is checked on ``step`` directly.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from pokedex.device import Captured, Recognised, ScanFailed, State, step
+from pokedex.device import (
+    Captured,
+    ReadingFinished,
+    Recognised,
+    ScanFailed,
+    StartReading,
+    State,
+    step,
+)
 from pokedex.dex import Entry
 from pokedex.language import Language
 from pokedex.recognition import Cause
@@ -66,9 +75,26 @@ def test_a_reply_after_the_scan_is_over_is_dropped(entries: dict[Language, Entry
 
 def test_the_reply_for_the_current_scan_shows_the_card(entries: dict[Language, Entry]) -> None:
     new, _ = step(on(ScanInProgress(ScanStep.RECOGNITION)), Recognised(scan_id=2, entries=entries))
-    assert new.screen == Card(entries)
+    assert new.screen == Card(entries, reading=True)
 
 
 def test_a_failure_for_the_current_scan_shows_its_cause() -> None:
     new, _ = step(on(ScanInProgress(ScanStep.CAPTURE)), ScanFailed(scan_id=2, cause=Cause.CAMERA))
     assert new.screen == ScanFailureMessage(Cause.CAMERA)
+
+
+def test_the_card_starts_its_reading_with_a_new_id(entries: dict[Language, Entry]) -> None:
+    state = replace(on(ScanInProgress(ScanStep.RECOGNITION)), reading_id=5)
+    new, effects = step(state, Recognised(scan_id=2, entries=entries))
+    assert StartReading(6, entries[Language.EN], Language.EN) in effects
+    assert new.reading_id == 6
+
+
+def test_a_reading_finished_for_an_older_reading_is_dropped(
+    entries: dict[Language, Entry],
+) -> None:
+    reading = replace(on(Card(entries, reading=True)), reading_id=6)
+    assert step(reading, ReadingFinished(5, stopped=True)) == (reading, [])
+
+    new, _ = step(reading, ReadingFinished(6, stopped=False))
+    assert new.screen == Card(entries, reading=False)

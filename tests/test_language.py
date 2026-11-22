@@ -12,10 +12,8 @@ from pokedex.dex import Dex
 from pokedex.language import Language, next_language
 from tests.conftest import Golden
 from tests.fakes import WAIT_S, FakePorts
-from tests.harness import boot_to_idle, hold_down, press, release, running
+from tests.harness import IDLE, boot_to_idle, hold_down, press, release, running
 from tests.test_scan import CARD, MOSSLING_REPLY
-
-IDLE = 1  # index into what the display showed
 
 
 @pytest.mark.parametrize("language", list(Language))
@@ -108,7 +106,9 @@ def test_a_hold_while_starting_up_is_ignored(
 
         # Once ready, Idle is still in the boot Language.
         fakes.camera.report_ready()
-        golden(fakes.display.wait_for(2)[1], "idle-en")
+        fakes.display.wait_for(2)
+        fakes.synth.loading.open()
+        golden(fakes.display.wait_for(3)[2], "idle-en")
 
 
 def test_a_press_after_a_hold_still_scans(
