@@ -88,9 +88,14 @@ class ScanInProgress:
 @dataclass(frozen=True)
 class Card:
     """An Entry on screen. Holds the Entry in every Language, so a Language change
-    re-renders it without looking anything up."""
+    re-renders it without looking anything up.
+
+    An Uncertain match has an amber "?" after the name. An Entry whose Form the
+    Dex did not know has a small "Form unknown" note under the types.
+    """
 
     entries: Mapping[Language, Entry]
+    uncertain: bool = False
 
 
 @dataclass(frozen=True)
@@ -157,17 +162,25 @@ def render(state: ScreenState, language: Language) -> Image.Image:
                     _text(text.looking, _font(20, bold=True), INK),
                 ],
             )
-        case Card(entries):
+        case Card(entries, uncertain):
             entry = entries[language]
+            note = [_gap(4), _text(text.form_unknown, _font(12), DIM)] if entry.form_unknown else []
             _top_bar(draw, language, dex_number=entry.dex_number)
             _body(
                 draw,
                 [
-                    _artwork(image, entry.artwork),
+                    # Smaller Artwork when there is a note, so everything fits.
+                    _artwork(image, entry.artwork, ARTWORK - 20 if note else ARTWORK),
                     _gap(4),
-                    _text(entry.name, _font(20, bold=True), INK),
+                    _text(
+                        entry.name,
+                        _font(20, bold=True),
+                        INK,
+                        suffix=("?", AMBER) if uncertain else None,
+                    ),
                     _gap(4),
                     _badges(entry.types),
+                    *note,
                 ],
             )
             _footer(draw, text.press_to_scan_again)
@@ -249,14 +262,31 @@ def _gap(height: int) -> _Block:
     return _Block(height, lambda draw, y: None)
 
 
-def _text(text: str, font: ImageFont.FreeTypeFont, fill: str) -> _Block:
-    lines = _wrap(text, font, SIZE - 2 * MARGIN)
+def _text(
+    text: str,
+    font: ImageFont.FreeTypeFont,
+    fill: str,
+    suffix: tuple[str, str] | None = None,
+) -> _Block:
+    """Centred, wrapped text. ``suffix`` is a (glyph, colour) drawn after the last word."""
+    glyph, glyph_fill = suffix or ("", fill)
+    lines = _wrap(f"{text} {glyph}" if glyph else text, font, SIZE - 2 * MARGIN)
     ascent, descent = font.getmetrics()
     line_height = ascent + descent
 
     def draw_lines(draw: ImageDraw.ImageDraw, y: int) -> None:
         for i, line in enumerate(lines):
-            draw.text((SIZE // 2, y + i * line_height), line, font=font, fill=fill, anchor="ma")
+            top = y + i * line_height
+            if not glyph or i < len(lines) - 1:
+                draw.text((SIZE // 2, top), line, font=font, fill=fill, anchor="ma")
+                continue
+            # The last line ends with the glyph: draw it as one line, in two colours.
+            head = line.removesuffix(glyph)
+            left = SIZE // 2 - font.getlength(line) / 2
+            draw.text((left, top), head, font=font, fill=fill, anchor="la")
+            draw.text(
+                (left + font.getlength(head), top), glyph, font=font, fill=glyph_fill, anchor="la"
+            )
 
     return _Block(line_height * len(lines), draw_lines)
 
@@ -325,17 +355,17 @@ def _luminance(colour: str) -> float:
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
-def _artwork(image: Image.Image, png: bytes) -> _Block:
-    """The Entry's Artwork, centred, scaled down to fit the Card if needed."""
+def _artwork(image: Image.Image, png: bytes, size: int = ARTWORK) -> _Block:
+    """The Entry's Artwork, centred, scaled down to fit a ``size`` square if needed."""
     art = Image.open(io.BytesIO(png)).convert("RGBA")
-    art.thumbnail((ARTWORK, ARTWORK))
+    art.thumbnail((size, size))
 
     def paste(draw: ImageDraw.ImageDraw, y: int) -> None:
         left = (SIZE - art.width) // 2
-        top = y + (ARTWORK - art.height) // 2
+        top = y + (size - art.height) // 2
         image.paste(art, (left, top), art)
 
-    return _Block(ARTWORK, paste)
+    return _Block(size, paste)
 
 
 def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:

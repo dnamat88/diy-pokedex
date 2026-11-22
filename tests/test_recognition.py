@@ -6,8 +6,16 @@ import pytest
 
 from pokedex.dex import Dex
 from pokedex.ports import VisionError
-from pokedex.recognition import Cause, Match, NoMatch, ScanFailure, recognise
-from tests.dex_fixtures import MOSSLING
+from pokedex.recognition import (
+    REGIONAL_PREFIXES,
+    Cause,
+    Match,
+    NoMatch,
+    ScanFailure,
+    recognise,
+    strip_prefix,
+)
+from tests.dex_fixtures import FROSTIAN, MOSSLING
 from tests.fakes import FakeVision
 
 FRAME = b"\xff\xd8 an invented frame"
@@ -62,6 +70,51 @@ def test_a_default_form_label_means_no_form(dex: Dex, form: str) -> None:
     result = reply(f'{{"species": "Mossling", "form": {form}, "confidence": 0.9}}', dex)
     assert isinstance(result, Match)
     assert result.form is None
+
+
+@pytest.mark.parametrize("prefix", sorted(REGIONAL_PREFIXES))
+def test_a_regional_prefix_becomes_the_form(prefix: str) -> None:
+    assert strip_prefix(f"{prefix.title()} Mossling", None) == ("Mossling", prefix)
+
+
+def test_a_prefix_matching_the_models_form_label_is_stripped() -> None:
+    assert strip_prefix("Frostian Mossling", FROSTIAN) == ("Mossling", FROSTIAN)
+
+
+def test_the_models_form_label_wins_over_a_regional_prefix() -> None:
+    prefix = sorted(REGIONAL_PREFIXES)[0]
+    assert strip_prefix(f"{prefix} Mossling", "mega") == ("Mossling", "mega")
+
+
+@pytest.mark.parametrize(
+    ("species", "form"),
+    [("Mossling", None), ("Mossling", FROSTIAN), ("Frostian Mossling", None), ("Mr Moss", None)],
+    ids=["one-word", "one-word-with-form", "unknown-prefix", "two-word-name"],
+)
+def test_a_name_without_a_form_prefix_is_unchanged(species: str, form: str | None) -> None:
+    assert strip_prefix(species, form) == (species, form)
+
+
+def test_a_prefix_alone_is_not_stripped_to_nothing() -> None:
+    prefix = sorted(REGIONAL_PREFIXES)[0]
+    assert strip_prefix(prefix.title(), None) == (prefix.title(), None)
+
+
+def test_a_prefixed_species_resolves_with_its_form(dex: Dex) -> None:
+    result = reply('{"species": "Frostian Mossling", "form": "Frostian", "confidence": 0.8}', dex)
+    assert result == Match(dex_number=MOSSLING, form=FROSTIAN, confidence=0.8)
+
+
+def test_a_regional_prefix_without_a_form_label_resolves_with_that_form(dex: Dex) -> None:
+    prefix = sorted(REGIONAL_PREFIXES)[0]
+    text = json.dumps({"species": f"{prefix.title()} Mossling", "form": None, "confidence": 0.8})
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=prefix, confidence=0.8)
+
+
+def test_a_prefixed_name_the_dex_cannot_resolve_is_no_match(dex: Dex) -> None:
+    prefix = sorted(REGIONAL_PREFIXES)[0]
+    text = json.dumps({"species": f"{prefix} Nothingmon", "form": None, "confidence": 0.9})
+    assert reply(text, dex) == NoMatch()
 
 
 @pytest.mark.parametrize("species", ["null", '""'])

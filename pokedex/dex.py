@@ -34,7 +34,7 @@ CREATE TABLE entries (
     language TEXT NOT NULL,
     name TEXT NOT NULL,
     types TEXT NOT NULL,     -- JSON list of [key, name in this Language]
-    description TEXT NOT NULL,
+    description TEXT NOT NULL,  -- '' for a Form that has none of its own
     artwork TEXT NOT NULL,   -- file name in the artwork directory
     PRIMARY KEY (dex_number, form, language)
 );
@@ -62,6 +62,7 @@ class Entry:
     types: tuple[EntryType, ...]
     description: str
     artwork: bytes  # PNG, already sized for the Card
+    form_unknown: bool = False  # a Form was asked for that the Dex does not have
 
 
 def lookup_key(name: str) -> str:
@@ -95,23 +96,27 @@ class Dex:
     def entry(self, dex_number: int, form: str | None, language: Language) -> Entry:
         """The Entry for a Species (or one of its Forms) in a Language.
 
-        A Form the Dex does not know falls back to the Default Form.
+        A Form's Entry has the Form's own name, types and Artwork; a Form with no
+        Description of its own gets its Species' Description. A Form the Dex does
+        not know falls back to the Default Form, flagged ``form_unknown``.
         """
         with self._connect() as db:
-            row = None
-            if form:
-                row = self._entry_row(db, dex_number, form, language)
-            if row is None:
-                row = self._entry_row(db, dex_number, DEFAULT_FORM, language)
+            row = self._entry_row(db, dex_number, form, language) if form else None
+            default = self._entry_row(db, dex_number, DEFAULT_FORM, language)
+        form_unknown = bool(form) and row is None
+        row = row or default
         if row is None:
             raise DexError(f"no Entry for Dex number {dex_number} in {language}")
         name, types, description, artwork = row
+        if not description and default is not None:
+            description = default[2]
         return Entry(
             dex_number=dex_number,
             name=name,
             types=tuple(EntryType(key, name) for key, name in json.loads(types)),
             description=description,
             artwork=(self._dir / ARTWORK_DIR / artwork).read_bytes(),
+            form_unknown=form_unknown,
         )
 
     @staticmethod
@@ -159,9 +164,10 @@ class DexWriter:
         *,
         name: str,
         types: tuple[EntryType, ...],
-        description: str,
+        description: str | None,
         artwork_png: bytes,
     ) -> None:
+        """Add one Entry. A Form with no Description of its own passes None."""
         form = form or DEFAULT_FORM
         artwork = f"{dex_number}-{form or 'default'}.png"
         (self._dir / ARTWORK_DIR / artwork).write_bytes(artwork_png)
@@ -175,7 +181,7 @@ class DexWriter:
                 str(language),
                 name,
                 json.dumps([[t.key, t.name] for t in types]),
-                description,
+                description or "",
                 artwork,
             ),
         )
