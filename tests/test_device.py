@@ -8,10 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from pokedex.device import Captured, Recognised, State, step
+from pokedex.device import Captured, Recognised, ScanFailed, State, step
 from pokedex.dex import Entry
 from pokedex.language import Language
-from pokedex.screens import Card, Idle, ScanInProgress, ScanStep
+from pokedex.recognition import Cause
+from pokedex.screens import (
+    Card,
+    Idle,
+    ScanFailureMessage,
+    ScanInProgress,
+    ScanStep,
+    ScreenState,
+)
 from tests.dex_fixtures import MOSSLING, seed_dex
 
 
@@ -21,25 +29,38 @@ def entries(tmp_path: Path) -> dict[Language, Entry]:
     return {lang: dex.entry(MOSSLING, None, lang) for lang in Language}
 
 
+def on(screen: ScreenState) -> State:
+    """Device showing ``screen``, waiting for replies to Scan 2."""
+    return State(screen, Language.EN, now=1000.0, message_timeout_s=10.0, scan_id=2)
+
+
 def test_a_reply_for_an_older_scan_is_dropped(entries: dict[Language, Entry]) -> None:
-    capturing = State(ScanInProgress(ScanStep.CAPTURE), Language.EN, scan_id=2)
+    capturing = on(ScanInProgress(ScanStep.CAPTURE))
     assert step(capturing, Captured(scan_id=1)) == (capturing, [])
     assert step(capturing, Recognised(scan_id=1, entries=entries)) == (capturing, [])
+    assert step(capturing, ScanFailed(scan_id=1, cause=Cause.CAMERA)) == (capturing, [])
 
-    looking = State(ScanInProgress(ScanStep.RECOGNITION), Language.EN, scan_id=2)
+    looking = on(ScanInProgress(ScanStep.RECOGNITION))
     assert step(looking, Recognised(scan_id=1, entries=entries)) == (looking, [])
+    assert step(looking, ScanFailed(scan_id=1, cause=Cause.NETWORK)) == (looking, [])
 
 
 def test_a_reply_after_the_scan_is_over_is_dropped(entries: dict[Language, Entry]) -> None:
-    card = State(Card(entries), Language.EN, scan_id=2)
+    card = on(Card(entries))
     assert step(card, Captured(scan_id=2)) == (card, [])
     assert step(card, Recognised(scan_id=2, entries=entries)) == (card, [])
+    assert step(card, ScanFailed(scan_id=2, cause=Cause.UNKNOWN)) == (card, [])
 
-    idle = State(Idle(), Language.EN, scan_id=2)
+    idle = on(Idle())
     assert step(idle, Recognised(scan_id=2, entries=entries)) == (idle, [])
+    assert step(idle, ScanFailed(scan_id=2, cause=Cause.UNKNOWN)) == (idle, [])
 
 
 def test_the_reply_for_the_current_scan_shows_the_card(entries: dict[Language, Entry]) -> None:
-    looking = State(ScanInProgress(ScanStep.RECOGNITION), Language.EN, scan_id=2)
-    new, _ = step(looking, Recognised(scan_id=2, entries=entries))
+    new, _ = step(on(ScanInProgress(ScanStep.RECOGNITION)), Recognised(scan_id=2, entries=entries))
     assert new.screen == Card(entries)
+
+
+def test_a_failure_for_the_current_scan_shows_its_cause() -> None:
+    new, _ = step(on(ScanInProgress(ScanStep.CAPTURE)), ScanFailed(scan_id=2, cause=Cause.CAMERA))
+    assert new.screen == ScanFailureMessage(Cause.CAMERA)

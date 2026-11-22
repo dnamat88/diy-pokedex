@@ -1,8 +1,18 @@
 """The UI string table: every word the screen shows, in each Language."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pokedex.language import Language
+from pokedex.recognition import Cause
+
+
+@dataclass(frozen=True)
+class FailureText:
+    """What a Scan failure screen says: the cause, and a hint on what to do."""
+
+    cause: str
+    hint: str
 
 
 @dataclass(frozen=True)
@@ -15,6 +25,9 @@ class UiText:
     hold_still: str
     looking: str
     press_to_scan_again: str
+    no_pokemon_found: str
+    press_to_try_again: str
+    failures: Mapping[Cause, FailureText]
 
 
 PROJECT_NAME = "diy-pokedex"
@@ -29,6 +42,15 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Hold still…",
         looking="Looking…",
         press_to_scan_again="Press to scan again",
+        no_pokemon_found="No Pokémon found",
+        press_to_try_again="Press to try again",
+        failures={
+            Cause.NETWORK: FailureText("No Wi-Fi", "Check the network"),
+            Cause.QUOTA: FailureText("Daily limit reached", "Try again tomorrow"),
+            Cause.KEY: FailureText("API key not accepted", "Run setup again"),
+            Cause.CAMERA: FailureText("Camera problem", "Restart the device"),
+            Cause.UNKNOWN: FailureText("Something went wrong", "Restart the device"),
+        },
     ),
     Language.FR: UiText(
         language_name="Français",
@@ -39,6 +61,15 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Ne bouge pas…",
         looking="Recherche…",
         press_to_scan_again="Appuie pour rescanner",
+        no_pokemon_found="Aucun Pokémon trouvé",
+        press_to_try_again="Appuie pour réessayer",
+        failures={
+            Cause.NETWORK: FailureText("Pas de Wi-Fi", "Vérifie le réseau"),
+            Cause.QUOTA: FailureText("Limite du jour atteinte", "Réessaie demain"),
+            Cause.KEY: FailureText("Clé API refusée", "Relance l’installation"),
+            Cause.CAMERA: FailureText("Problème de caméra", "Redémarre l’appareil"),
+            Cause.UNKNOWN: FailureText("Un problème est survenu", "Redémarre l’appareil"),
+        },
     ),
     Language.IT: UiText(
         language_name="Italiano",
@@ -49,5 +80,14 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Fermo…",
         looking="Cerco…",
         press_to_scan_again="Premi per una nuova scansione",
+        no_pokemon_found="Nessun Pokémon trovato",
+        press_to_try_again="Premi per riprovare",
+        failures={
+            Cause.NETWORK: FailureText("Niente Wi-Fi", "Controlla la rete"),
+            Cause.QUOTA: FailureText("Limite giornaliero raggiunto", "Riprova domani"),
+            Cause.KEY: FailureText("Chiave API rifiutata", "Rifai l’installazione"),
+            Cause.CAMERA: FailureText("Problema fotocamera", "Riavvia il dispositivo"),
+            Cause.UNKNOWN: FailureText("Qualcosa è andato storto", "Riavvia il dispositivo"),
+        },
     ),
 }

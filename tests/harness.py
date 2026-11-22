@@ -36,3 +36,16 @@ def running(
         thread.join(WAIT_S)
         if errors:
             raise errors[0]
+
+
+def boot_to_idle(fakes: FakePorts) -> None:
+    """Switch on and wait for Idle, the second screen shown."""
+    fakes.display.wait_for(1)
+    fakes.camera.report_ready()
+    fakes.display.wait_for(2)
+
+
+def press(fakes: FakePorts) -> None:
+    now = fakes.clock.now()
+    fakes.button.edge(pressed=True, at=now)
+    fakes.button.edge(pressed=False, at=now + 0.2)

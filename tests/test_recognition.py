@@ -5,6 +5,7 @@ import json
 import pytest
 
 from pokedex.dex import Dex
+from pokedex.ports import VisionError
 from pokedex.recognition import Cause, Match, NoMatch, ScanFailure, recognise
 from tests.dex_fixtures import MOSSLING
 from tests.fakes import FakeVision
@@ -103,3 +104,46 @@ def test_a_malformed_reply_is_a_scan_failure(dex: Dex, text: str) -> None:
     with pytest.raises(ScanFailure) as failure:
         reply(text, dex)
     assert failure.value.cause is Cause.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("error", "cause"),
+    [
+        (VisionError(None, "name resolution failed"), Cause.NETWORK),
+        (ConnectionRefusedError(), Cause.NETWORK),
+        (TimeoutError(), Cause.NETWORK),
+        (VisionError(429, "too many requests"), Cause.QUOTA),
+        (VisionError(402, "payment required"), Cause.QUOTA),
+        (VisionError(401, "unauthorized"), Cause.KEY),
+        (VisionError(403, "forbidden"), Cause.KEY),
+        (VisionError(500, "internal error"), Cause.UNKNOWN),
+        (VisionError(400, "bad request"), Cause.UNKNOWN),
+    ],
+    ids=[
+        "no-response",
+        "connection-refused",
+        "timeout",
+        "http-429",
+        "http-402",
+        "http-401",
+        "http-403",
+        "http-500",
+        "http-400",
+    ],
+)
+def test_a_vision_error_is_a_scan_failure_with_its_cause(
+    dex: Dex, error: Exception, cause: Cause
+) -> None:
+    vision = FakeVision()
+    vision.replies.append(error)
+    with pytest.raises(ScanFailure) as failure:
+        recognise(FRAME, vision=vision, dex=dex)
+    assert failure.value.cause is cause
+
+
+def test_a_scan_failure_never_carries_the_error_body(dex: Dex) -> None:
+    vision = FakeVision()
+    vision.replies.append(VisionError(429, "an invented body that echoes the request"))
+    with pytest.raises(ScanFailure) as failure:
+        recognise(FRAME, vision=vision, dex=dex)
+    assert "invented body" not in str(failure.value)
