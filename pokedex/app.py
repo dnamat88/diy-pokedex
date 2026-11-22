@@ -22,6 +22,7 @@ from pokedex.device import (
     Captured,
     Effect,
     Event,
+    PowerOff,
     Recognised,
     Render,
     ScanFailed,
@@ -63,6 +64,7 @@ class App:
             now=self._ports.clock.now(),
             message_timeout_s=self._config.timing.message_timeout_s,
             toast_s=self._config.timing.toast_s,
+            turning_off_s=self._config.timing.turning_off_s,
         )
         gestures = GestureDetector(
             hold_s=self._config.gestures.hold_s, long_hold_s=self._config.gestures.long_hold_s
@@ -86,7 +88,8 @@ class App:
                 case Tick(now):
                     state, effects = device.step(state, item)
                     self._carry_out(effects)
-                    for gesture in gestures.tick(now):
+                    gestures, detected = gestures.tick(now)
+                    for gesture in detected:
                         state, effects = device.step(state, gesture)
                         self._carry_out(effects)
                 case _:
@@ -110,6 +113,8 @@ class App:
                     self._spawn("camera", self._start_camera)
                 case StartScan(scan_id):
                     self._spawn("scan", lambda: self._scan(scan_id))
+                case PowerOff():
+                    self._ports.power.poweroff()
 
     def _start_camera(self) -> None:
         self._ports.camera.start()

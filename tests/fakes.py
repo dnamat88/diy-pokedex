@@ -183,6 +183,12 @@ class FakeClock:
             self._moved.wait_for(lambda: self._now >= until)
             self._wake_at.remove(until)
 
+    def wait_for_sleeper(self) -> None:
+        """Block until some thread (the ticker) is asleep, so ``advance`` will wake it."""
+        with self._moved:
+            if not self._moved.wait_for(lambda: bool(self._wake_at), timeout=WAIT_S):
+                raise AssertionError("no thread ever went to sleep")
+
     def advance(self, seconds: float) -> None:
         """Move time on. If that wakes a sleeping thread (the ticker), wait until it sleeps
         again, so whatever it does on waking (posting a Tick) has happened on return."""
@@ -196,11 +202,19 @@ class FakeClock:
 
 
 class FakePower:
+    """Counts the calls, so a test can check Shutdown asks exactly once."""
+
     def __init__(self) -> None:
-        self.powered_off = False
+        self.poweroffs = 0
+        self._called = threading.Event()
 
     def poweroff(self) -> None:
-        self.powered_off = True
+        self.poweroffs += 1
+        self._called.set()
+
+    def wait_for_poweroff(self) -> None:
+        if not self._called.wait(WAIT_S):
+            raise AssertionError("poweroff was never called")
 
 
 class FakePorts:

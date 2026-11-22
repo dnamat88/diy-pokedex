@@ -41,16 +41,17 @@ def test_a_hold_switches_to_the_next_language(
         golden(fakes.display.wait_for(IDLE + 4)[IDLE + 3], f"idle-{new}")
 
 
-def test_the_overlay_shows_once_however_long_the_hold(
+def test_the_overlay_redraws_only_when_its_bar_moves(
     config: Config, fakes: FakePorts, dex: Dex
 ) -> None:
     with running(config, fakes, dex):
         boot_to_idle(fakes)
         hold_down(fakes, 1.2)
         fakes.display.wait_for(IDLE + 2)
-        for _ in range(4):
-            fakes.clock.advance(0.5)
+        fakes.clock.advance(0.001)  # the bar is still at the same percent
         assert len(fakes.display.shown) == IDLE + 2
+        fakes.clock.advance(0.5)
+        fakes.display.wait_for(IDLE + 3)
 
 
 def test_three_holds_come_back_to_the_first_language(
