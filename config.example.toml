@@ -31,6 +31,7 @@ base_url = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
 model = "@cf/google/gemma-4-26b-a4b-it"
 api_key_env = "CLOUDFLARE_API_TOKEN"
 account_id_env = "CLOUDFLARE_ACCOUNT_ID"
+disable_thinking = true  # required: without it Workers AI replies empty
 
 [recognition.presets.paid]  # OpenAI
 base_url = "https://api.openai.com/v1"
