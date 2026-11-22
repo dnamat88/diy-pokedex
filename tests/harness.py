@@ -38,11 +38,18 @@ def running(
             raise errors[0]
 
 
+# What the display shows while booting: Starting up (Voice loading), Idle (Voice still
+# loading), then Idle once the Voice is ready. Indexes into ``fakes.display.shown``.
+STARTING_UP, IDLE_VOICE_LOADING, IDLE = 0, 1, 2
+
+
 def boot_to_idle(fakes: FakePorts) -> None:
-    """Switch on and wait for Idle, the second screen shown."""
-    fakes.display.wait_for(1)
+    """Switch on, let the camera and then the Voice get ready, and wait for Idle."""
+    fakes.display.wait_for(STARTING_UP + 1)
     fakes.camera.report_ready()
-    fakes.display.wait_for(2)
+    fakes.display.wait_for(IDLE_VOICE_LOADING + 1)
+    fakes.synth.loading.open()
+    fakes.display.wait_for(IDLE + 1)
 
 
 def press(fakes: FakePorts) -> None:

@@ -2,8 +2,9 @@
 
 The main thread owns all state. It takes events off the queue, runs them
 through ``device.step`` and carries out the effects. Slow work (starting the
-camera, later Recognition and Readings) runs in worker threads that post their
-results back as events. A ticker thread posts ``Tick(now)`` from the Clock
+camera, Capture and Recognition) runs in worker threads that post their
+results back as events; Voices and Readings run in the Narrator's threads,
+which post back the same way. A ticker thread posts ``Tick(now)`` from the Clock
 about every 50 ms. Raw button edges go through the GestureDetector on the
 main thread, and so does each Tick, so it can report a push still in
 progress; Device only ever sees Gestures. No asyncio, no extra processes.
@@ -22,17 +23,21 @@ from pokedex.device import (
     Captured,
     Effect,
     Event,
+    LoadVoice,
     PowerOff,
     Recognised,
     Render,
     ScanFailed,
     StartCamera,
+    StartReading,
     StartScan,
+    StopReading,
     Tick,
 )
 from pokedex.dex import Dex
 from pokedex.gestures import GestureDetector
 from pokedex.language import Language
+from pokedex.narrator import Narrator
 from pokedex.ports import ButtonEdge, Ports
 from pokedex.recognition import Cause, Match, ScanFailure, recognise
 
@@ -56,6 +61,7 @@ class App:
         self._dex = dex
         self._queue: queue.Queue[Event | ButtonEdge | _Stop | _WorkerCrashed] = queue.Queue()
         self._stopping = threading.Event()
+        self._narrator = Narrator(ports.synth, ports.speaker, config.language.voices, self._post)
 
     def run(self) -> None:
         """Run until ``stop()``. An unexpected error ends the process (systemd restarts it)."""
@@ -71,6 +77,7 @@ class App:
         )
         # Listen before the first screen, so a push during Starting up is queued, not lost.
         self._ports.button.listen(self._queue.put)
+        self._narrator.start()
         self._carry_out(effects)
         self._spawn("ticker", self._tick_forever)
         while True:
@@ -107,12 +114,19 @@ class App:
     def _carry_out(self, effects: list[Effect]) -> None:
         for effect in effects:
             match effect:
-                case Render(screen, language, overlay):
-                    self._ports.display.show(screens.render(screen, language, overlay))
+                case Render(screen, language, overlay, voice_loading):
+                    image = screens.render(screen, language, overlay, voice_loading)
+                    self._ports.display.show(image)
                 case StartCamera():
                     self._spawn("camera", self._start_camera)
                 case StartScan(scan_id):
                     self._spawn("scan", lambda: self._scan(scan_id))
+                case LoadVoice(language):
+                    self._narrator.load(language)
+                case StartReading(reading_id, entry, language):
+                    self._narrator.read(reading_id, entry, language)
+                case StopReading():
+                    self._narrator.stop()
                 case PowerOff():
                     self._ports.power.poweroff()
 

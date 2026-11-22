@@ -5,16 +5,17 @@ committed (``pokedex/fonts``, OFL), Pillow is pinned, and text uses Pillow's
 basic layout engine (no system libraries).
 
 Every screen has a top bar (Dex number when a Card is shown, Active Language
-chip on the right) and an optional footer hint. An Overlay can sit on top of
-any screen: the Hold overlay while the button is held, or the toast after a
-Language change. Shutdown has two screens of its own: "Turning off…", then black.
+chip on the right, with "…" while a Voice loads) and an optional footer hint.
+An Overlay can sit on top of any screen: the Hold overlay while the button is
+held, or the toast after a Language change. Shutdown has two screens of its
+own: "Turning off…", then black.
 """
 
 import io
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -96,10 +97,14 @@ class Card:
 
     An Uncertain match has an amber "?" after the name. An Entry whose Form the
     Dex did not know has a small "Form unknown" note under the types.
+
+    While its Reading is in progress the footer says so ("Loading voice…" while
+    the Voice loads, "Reading…" after), then "Press to scan again".
     """
 
     entries: Mapping[Language, Entry]
     uncertain: bool = False
+    reading: bool = False
 
 
 @dataclass(frozen=True)
@@ -145,13 +150,19 @@ class LanguageToast:
 type Overlay = HoldOverlay | LanguageToast
 
 
-def render(state: ScreenState, language: Language, overlay: Overlay | None = None) -> Image.Image:
+def render(
+    state: ScreenState,
+    language: Language,
+    overlay: Overlay | None = None,
+    voice_loading: bool = False,
+) -> Image.Image:
     text = STRINGS[language]
     image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
     draw = ImageDraw.Draw(image)
+    top_bar = partial(_top_bar, draw, language, busy=voice_loading)
     match state:
         case StartingUp():
-            _top_bar(draw, language)
+            top_bar()
             _body(
                 draw,
                 [
@@ -163,7 +174,7 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
                 ],
             )
         case Idle():
-            _top_bar(draw, language)
+            top_bar()
             _body(
                 draw,
                 [
@@ -174,7 +185,7 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
             )
             _footer(draw, text.press_to_scan)
         case ScanInProgress(ScanStep.CAPTURE):
-            _top_bar(draw, language)
+            top_bar()
             _body(
                 draw,
                 [
@@ -184,7 +195,7 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
                 ],
             )
         case ScanInProgress(ScanStep.RECOGNITION):
-            _top_bar(draw, language)
+            top_bar()
             _body(
                 draw,
                 [
@@ -193,10 +204,10 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
                     _text(text.looking, _font(20, bold=True), INK),
                 ],
             )
-        case Card(entries, uncertain):
+        case Card(entries, uncertain, reading):
             entry = entries[language]
             note = [_gap(4), _text(text.form_unknown, _font(12), DIM)] if entry.form_unknown else []
-            _top_bar(draw, language, dex_number=entry.dex_number)
+            top_bar(dex_number=entry.dex_number)
             _body(
                 draw,
                 [
@@ -214,9 +225,14 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
                     *note,
                 ],
             )
-            _footer(draw, text.press_to_scan_again)
+            if not reading:
+                _footer(draw, text.press_to_scan_again)
+            elif voice_loading:
+                _footer(draw, text.loading_voice, icon=_speaker(waves=False))
+            else:
+                _footer(draw, text.reading, icon=_speaker(waves=True))
         case NoMatchMessage():
-            _top_bar(draw, language)
+            top_bar()
             _body(
                 draw,
                 [
@@ -228,7 +244,7 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
             _footer(draw, text.press_to_try_again)
         case ScanFailureMessage(cause):
             failure = text.failures[cause]
-            _top_bar(draw, language)
+            top_bar()
             _body(
                 draw,
                 [
@@ -241,7 +257,7 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
             )
             _footer(draw, text.press_to_try_again)
         case ShuttingDown():
-            _top_bar(draw, language)
+            top_bar()
             _body(draw, [_text(text.turning_off, _font(20, bold=True), INK)])
         case Off():
             draw.rectangle([(0, 0), (SIZE, SIZE)], fill=OFF)
@@ -267,7 +283,14 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
 # ---- frame ----
 
 
-def _top_bar(draw: ImageDraw.ImageDraw, language: Language, dex_number: int | None = None) -> None:
+def _top_bar(
+    draw: ImageDraw.ImageDraw,
+    language: Language,
+    *,
+    busy: bool,
+    dex_number: int | None = None,
+) -> None:
+    """``busy`` adds "…" to the Language chip: a Voice is loading."""
     font = _font(13)
     draw.line([(0, TOP_BAR - 1), (SIZE, TOP_BAR - 1)], fill=RULE)
     if dex_number is None:
@@ -280,17 +303,46 @@ def _top_bar(draw: ImageDraw.ImageDraw, language: Language, dex_number: int | No
             fill=INK,
             anchor="lm",
         )
-    label = language.upper()
+    label = f"{language.upper()} …" if busy else language.upper()
     width = draw.textlength(label, font=font)
     right = SIZE - 6
     draw.rounded_rectangle([(right - width - 10, 4), (right, TOP_BAR - 5)], radius=3, outline=CHIP)
     draw.text((right - 5, TOP_BAR // 2), label, font=font, fill=INK, anchor="rm")
 
 
-def _footer(draw: ImageDraw.ImageDraw, hint: str) -> None:
+def _footer(draw: ImageDraw.ImageDraw, hint: str, icon: "_Icon | None" = None) -> None:
+    """The hint, centred; with an icon, the icon and the hint are centred together."""
     top = SIZE - FOOTER
     draw.line([(0, top), (SIZE, top)], fill=RULE)
-    draw.text((SIZE // 2, top + FOOTER // 2), hint, font=_font(14), fill=DIM, anchor="mm")
+    font = _font(14)
+    middle = top + FOOTER // 2
+    if icon is None:
+        draw.text((SIZE // 2, middle), hint, font=font, fill=DIM, anchor="mm")
+        return
+    spacing = 6
+    left = (SIZE - icon.width - spacing - font.getlength(hint)) / 2
+    icon.draw(draw, round(left), middle)
+    draw.text((left + icon.width + spacing, middle), hint, font=font, fill=DIM, anchor="lm")
+
+
+@dataclass(frozen=True)
+class _Icon:
+    width: int
+    draw: Callable[[ImageDraw.ImageDraw, int, int], None]  # gets the left x and the middle y
+
+
+def _speaker(waves: bool) -> _Icon:
+    """A small loudspeaker; with sound waves while it speaks."""
+
+    def draw_speaker(draw: ImageDraw.ImageDraw, x: int, y: int) -> None:
+        draw.rectangle([(x, y - 2), (x + 3, y + 2)], fill=DIM)
+        draw.polygon([(x + 3, y - 2), (x + 8, y - 6), (x + 8, y + 6), (x + 3, y + 2)], fill=DIM)
+        if waves:
+            for radius in (4, 8):
+                box = [(x + 8 - radius, y - radius), (x + 8 + radius, y + radius)]
+                draw.arc(box, start=-45, end=45, fill=DIM, width=2)
+
+    return _Icon(17 if waves else 9, draw_speaker)
 
 
 # ---- overlays ----

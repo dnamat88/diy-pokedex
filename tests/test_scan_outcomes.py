@@ -19,9 +19,9 @@ from pokedex.ports import VisionError
 from pokedex.recognition import Cause
 from tests.conftest import Golden
 from tests.fakes import FakePorts
-from tests.harness import boot_to_idle, press, running
+from tests.harness import IDLE, boot_to_idle, press, running
 
-IDLE, HOLD_STILL, LOOKING = 1, 2, 3  # indexes into what the display showed
+HOLD_STILL, LOOKING = IDLE + 1, IDLE + 2  # indexes into what the display showed
 
 NOTHING_REPLY = json.dumps({"species": None, "form": None, "confidence": 0.2})
 UNKNOWN_SPECIES_REPLY = json.dumps({"species": "Nothingmon", "form": None, "confidence": 0.9})
@@ -104,9 +104,9 @@ def test_an_unexpected_error_in_the_scan_is_something_went_wrong_and_the_app_kee
         press(fakes)
         golden(fakes.display.wait_for(LOOKING + 2)[LOOKING + 1], "scan_failure_unknown-en")
 
-        # Still running: the next Press scans and shows the Card.
+        # Still running: the next Press scans and shows the Card (and reads it).
         press(fakes)
-        golden(fakes.display.wait_for(LOOKING + 5)[LOOKING + 4], "card-en")
+        golden(fakes.display.wait_for(LOOKING + 6)[LOOKING + 5], "card-en")
     assert any(record.levelno == logging.ERROR and record.exc_info for record in caplog.records), (
         "the unexpected error was not logged"
     )

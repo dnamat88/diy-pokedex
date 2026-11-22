@@ -5,7 +5,9 @@ Fixtures are invented and code-generated: no Nintendo/TPC content, ever.
 
 import io
 import threading
+import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from PIL import Image
@@ -28,6 +30,9 @@ class Gate:
 
     def open(self) -> None:
         self._open.set()
+
+    def is_open(self) -> bool:
+        return self._open.is_set()
 
     def pass_through(self) -> None:
         self.reached.set()
@@ -97,30 +102,93 @@ class FakeButton:
         self._on_edge(ButtonEdge(pressed, at))
 
 
+def wait_until(condition: Callable[[], bool], what: str) -> None:
+    """Poll ``condition`` until it holds; for things a worker thread does with no signal."""
+    deadline = time.monotonic() + WAIT_S
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(f"never happened: {what}")
+        time.sleep(0.001)
+
+
+def sentences(text: str) -> list[str]:
+    """How FakeSynth splits a Description: one chunk per sentence ending in "."."""
+    return [s.strip() for s in text.split(".") if s.strip()]
+
+
 class FakeSpeaker:
+    """Records the text of every chunk played (FakeSynth puts it in the PCM).
+
+    Close ``playing`` to keep a chunk playing; ``stop()`` cuts it short, like the real one.
+    """
+
     def __init__(self) -> None:
-        self.played: list[AudioChunk] = []
+        self.played: list[str] = []
         self.stops = 0
+        self.playing = Gate()
+        self._changed = threading.Condition()
+        self._cut = False
 
     def play(self, chunk: AudioChunk) -> None:
-        self.played.append(chunk)
+        with self._changed:
+            self.played.append(chunk.pcm.decode())
+            self._cut = False
+        self.playing.reached.set()
+        with self._changed:
+            if not self._changed.wait_for(lambda: self.playing.is_open() or self._cut, WAIT_S):
+                raise AssertionError("a chunk played forever: gate never opened, no stop()")
 
     def stop(self) -> None:
-        self.stops += 1
+        with self._changed:
+            self.stops += 1
+            self._cut = True
+            self._changed.notify_all()
+
+    def let_play(self) -> None:
+        """Open ``playing`` and wake a chunk waiting at it."""
+        self.playing.open()
+        with self._changed:
+            self._changed.notify_all()
 
 
 class FakeSynth:
-    """One chunk per sentence, tagged with its text, so tests can tell them apart."""
+    """One chunk per sentence, carrying its text, so tests can tell them apart.
+
+    Loading a Voice waits until the test opens ``loading``, like a Voice that takes
+    seconds to load; ``boot_to_idle`` opens it. ``loads`` lists every Voice loaded, and
+    ``made`` every sentence synthesised. Set ``broken`` to make synthesis raise it after
+    the first sentence.
+    """
 
     def __init__(self) -> None:
-        self.loaded: tuple[str, str | None] | None = None
+        self.loading = Gate()
+        self.loading.close()
+        self.loads: list[tuple[str, str | None]] = []
+        self.made: list[str] = []
+        self.broken: Exception | None = None
+        self._busy = threading.Lock()  # held during each call: two at once is a bug
 
     def load(self, model: str, speaker: str | None) -> None:
-        self.loaded = (model, speaker)
+        with self._alone():
+            self.loading.pass_through()
+            self.loads.append((model, speaker))
 
     def synthesize(self, text: str) -> Iterator[AudioChunk]:
-        for sentence in filter(None, (s.strip() for s in text.split("."))):
+        for i, sentence in enumerate(sentences(text)):
+            with self._alone():
+                if self.broken is not None and i > 0:
+                    raise self.broken
+                self.made.append(sentence)
             yield AudioChunk(pcm=sentence.encode(), sample_rate=16000)
+
+    @contextmanager
+    def _alone(self) -> Iterator[None]:
+        if not self._busy.acquire(blocking=False):
+            raise AssertionError("the Synth was used by two threads at once")
+        try:
+            yield
+        finally:
+            self._busy.release()
 
 
 class FakeVision:

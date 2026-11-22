@@ -12,10 +12,8 @@ from pokedex.dex import Dex
 from pokedex.language import Language
 from tests.conftest import Golden
 from tests.fakes import WAIT_S, FakePorts
-from tests.harness import boot_to_idle, hold_down, press, release, running
+from tests.harness import IDLE, boot_to_idle, hold_down, press, release, running
 from tests.test_scan import CARD, MOSSLING_REPLY
-
-IDLE = 1  # index into what the display showed
 
 
 def test_a_red_bar_fills_up_towards_shutdown_while_held(
@@ -126,10 +124,12 @@ def test_a_long_hold_while_starting_up_turns_off(
     with running(config, fakes, dex):
         fakes.display.wait_for(1)
         assert fakes.camera.starting.wait(WAIT_S)
+        fakes.synth.loading.open()
+        fakes.display.wait_for(2)  # Starting up again, with the Voice ready
         fakes.clock.wait_for_sleeper()  # the ticker is running
 
         # No Hold overlay while Starting up, but the Long hold still works.
         hold_down(fakes, 4.0)
-        golden(fakes.display.wait_for(2)[1], "turning_off-en")
+        golden(fakes.display.wait_for(3)[2], "turning_off-en")
         fakes.clock.advance(1.0)
         fakes.power.wait_for_poweroff()

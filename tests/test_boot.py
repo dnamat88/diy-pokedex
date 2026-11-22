@@ -1,7 +1,8 @@
 """Behaviour: switching the device on, from Starting up to Idle.
 
 Read the golden PNGs next to these tests to see what each screen looks like:
-tests/goldens/starting_up-<language>.png and tests/goldens/idle-<language>.png.
+tests/goldens/starting_up-<language>.png, tests/goldens/idle_voice_loading-<language>.png
+and tests/goldens/idle-<language>.png.
 """
 
 import pytest
@@ -20,6 +21,7 @@ def test_shows_starting_up_then_idle_once_the_camera_is_ready(
 ) -> None:
     with running(config, fakes, dex, boot=language):
         # The first screen: project name, "Starting…", "Recognition by AI (online)".
+        # The chip shows "…": the Active Language's Voice is loading.
         [starting_up] = fakes.display.wait_for(1)
         golden(starting_up, f"starting_up-{language}")
 
@@ -29,6 +31,19 @@ def test_shows_starting_up_then_idle_once_the_camera_is_ready(
         assert len(fakes.display.shown) == 1
 
         # Camera ready: Idle, with the reticle, "Point at a Pokémon", footer "Press to scan".
+        # The Voice takes longer than the camera, so the chip still shows "…".
         fakes.camera.report_ready()
-        idle = fakes.display.wait_for(2)[1]
-        golden(idle, f"idle-{language}")
+        golden(fakes.display.wait_for(2)[1], f"idle_voice_loading-{language}")
+
+        # Voice ready: the "…" goes.
+        fakes.synth.loading.open()
+        golden(fakes.display.wait_for(3)[2], f"idle-{language}")
+
+
+def test_the_active_languages_voice_loads_at_startup(
+    config: Config, fakes: FakePorts, dex: Dex
+) -> None:
+    with running(config, fakes, dex, boot=Language.FR):
+        fakes.synth.loading.open()
+        fakes.display.wait_for(2)  # Starting up, then again without the "…"
+    assert fakes.synth.loads == [("fr_FR-upmc-medium", "pierre")]
