@@ -76,3 +76,22 @@ def _imported_modules(path: Path) -> set[str]:
         elif isinstance(node, ast.ImportFrom) and node.module:
             names.add(node.module)
     return names
+
+
+def test_with_choices_changes_only_the_preset_and_boot_lines() -> None:
+    text = (ROOT / "config.example.toml").read_text()
+    changed = config.with_choices(text, preset="paid", boot=Language.IT)
+    assert config.loads(changed).recognition.preset == "paid"
+    assert config.loads(changed).language.boot == Language.IT
+    differ = [
+        (a, b) for a, b in zip(text.splitlines(), changed.splitlines(), strict=True) if a != b
+    ]
+    assert [b.split("#")[0].strip() for _, b in differ] == ['boot = "it"', 'preset = "paid"']
+
+
+def test_with_choices_refuses_a_file_without_the_line_or_an_unknown_preset() -> None:
+    with pytest.raises(ConfigError, match="found 0"):
+        config.with_choices("a = 1\n", preset="free", boot=Language.EN)
+    text = (ROOT / "config.example.toml").read_text()
+    with pytest.raises(ConfigError, match="recognition.preset"):
+        config.with_choices(text, preset="cheap", boot=Language.EN)

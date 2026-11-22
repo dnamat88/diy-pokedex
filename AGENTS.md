@@ -36,8 +36,8 @@ python3.13 -m venv .venv
 To change a dependency, edit `requirements.in` / `requirements-dev.in` and regenerate the locks with `uv pip compile <in> --universal --python-version 3.13 --generate-hashes -o <lock>`.
 
 - Device logic is the pure `step(state, event) -> (state, effects)` in `pokedex/device.py`; the runtime (`pokedex/app.py`) carries out effects.
-- Commands live in `pokedex/__main__.py`: `python -m pokedex run` (what the service starts; draws Starting up before any heavy import), `selftest` (real hardware, ✔/✘ per check; stop the service first) and `prefetch`.
-- Hardware, network and time go through the nine ports in `pokedex/ports.py`; fakes are in `tests/fakes.py`. Real adapters live in `pokedex/adapters/` and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
+- Commands live in `pokedex/__main__.py`: `python -m pokedex run` (what the service starts; draws Starting up before any heavy import), `selftest` (real hardware, ✔/✘ per check; stop the service first), `prefetch` and `setup` (what `./setup.sh` hands off to after its bash bootstrap; logic in `pokedex/setup.py`).
+- Hardware, network and time go through the nine ports in `pokedex/ports.py`; setup's system commands go through `System` in `pokedex/setup.py`. Fakes are in `tests/fakes.py`. Real adapters live in `pokedex/adapters/` and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
 - Only `pokedex/config.py` reads `config.toml`; pass `Config` parts in.
 - Tests and fixtures never contain Nintendo/TPC content: invented text and code-generated images only.
 - Nothing private in files, commit messages or PR text (no real names, hostnames, private IPs, home paths, personal emails): the privacy scan fails CI. See `docs/privacy-scan.md`.

@@ -1,4 +1,4 @@
-"""Commands: ``python -m pokedex run | selftest | prefetch``.
+"""Commands: ``python -m pokedex run | selftest | prefetch | setup``.
 
 ``run`` is what the service starts. Before the first screen ("Starting up")
 is on the panel it imports only the standard library, Pillow and the display
@@ -6,6 +6,9 @@ driver; the camera, the Voice and everything else load after, in the
 background. Any error that reaches here is logged and the process exits with
 code 1; systemd restarts the service. Logs go to standard error, which
 systemd sends to the journal.
+
+``setup`` is what ``./setup.sh`` hands off to; it runs before ``config.toml``
+exists, so it does not load it here.
 """
 
 import argparse
@@ -18,15 +21,24 @@ from pokedex import config as config_module
 from pokedex import screens
 from pokedex.adapters.display import St7789Display
 from pokedex.config import Config
+from pokedex.language import Language
 from pokedex.ports import Display, Ports
 
 log = logging.getLogger("pokedex")
 
-DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "config.toml"
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = ROOT / "config.toml"
+EXAMPLE_CONFIG = ROOT / "config.example.toml"
+# Set by setup.sh: the phases it ran and their seconds, e.g. "Prerequisites=2.1 Python=40".
+BOOTSTRAP_ENV = "POKEDEX_BOOTSTRAP"
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "setup":
+        # Setup prints its own ✔/✘ lines; adapter warnings would only repeat them.
+        logging.basicConfig(level=logging.ERROR, format="%(levelname)s %(name)s: %(message)s")
+        return setup(args)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     try:
         config = config_module.load(args.config)
@@ -100,6 +112,47 @@ def prefetch(config: Config) -> int:
     return 0
 
 
+def setup(args: argparse.Namespace) -> int:
+    import getpass
+    from datetime import UTC, datetime
+
+    from pokedex import setup as setup_module
+    from pokedex.adapters.clock import MonotonicClock
+    from pokedex.adapters.system import SubprocessSystem
+    from pokedex.adapters.vision import HttpVision
+
+    options = setup_module.Options(
+        accept_terms=args.accept_terms,
+        preset=args.preset,
+        language=Language(args.language) if args.language else None,
+        reconfigure=args.reconfigure,
+        interactive=not args.non_interactive and sys.stdin.isatty(),
+        bootstrap=bootstrap_phases(os.environ.get(BOOTSTRAP_ENV, "")),
+    )
+    return setup_module.setup(
+        options,
+        setup_module.Paths(config=args.config, example=EXAMPLE_CONFIG),
+        system=SubprocessSystem(),
+        vision_for=HttpVision,
+        clock=MonotonicClock(),
+        terminal=setup_module.Terminal(ask=input, ask_secret=getpass.getpass, out=sys.stdout),
+        env=os.environ,
+        started_at=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
+
+
+def bootstrap_phases(text: str) -> tuple[tuple[str, float], ...]:
+    """``"Prerequisites=2.1 Python=40"`` → ``(("Prerequisites", 2.1), ("Python", 40.0))``."""
+    phases = []
+    for item in text.split():
+        name, _, seconds = item.partition("=")
+        try:
+            phases.append((name, float(seconds)))
+        except ValueError:
+            continue  # a malformed item only loses a summary line
+    return tuple(phases)
+
+
 def real_ports(config: Config, display: Display) -> Ports:
     """Every real adapter. Building them is cheap: each imports its library when first used."""
     from pokedex.adapters.button import GpioButton
@@ -151,6 +204,24 @@ def _parser() -> argparse.ArgumentParser:
         "--non-interactive", action="store_true", help="ask nothing (setup runs it this way)"
     )
     commands.add_parser("prefetch", help="fill the Dex from PokeAPI (resumes if interrupted)")
+    setup_parser = commands.add_parser("setup", help="what ./setup.sh runs after the bootstrap")
+    setup_parser.add_argument(
+        "--accept-terms", action="store_true", help="accept the disclaimer and API terms"
+    )
+    setup_parser.add_argument("--preset", help="how Scans are recognised: free or paid")
+    setup_parser.add_argument(
+        "--language",
+        choices=[str(language) for language in Language],
+        help="the Active Language at boot",
+    )
+    setup_parser.add_argument(
+        "--reconfigure", action="store_true", help="change the preset, credentials or Language"
+    )
+    setup_parser.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help="ask nothing: answers from flags, credentials from the environment",
+    )
     return parser
 
 
