@@ -5,8 +5,10 @@ ReadingFinished per Reading, the last Voice asked for wins, and the next
 sentence is synthesised while the current one plays.
 """
 
+import shutil
 import threading
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -15,8 +17,9 @@ from pokedex.device import Event, ReadingFinished, VoiceLoading, VoiceReady
 from pokedex.dex import Dex, Entry
 from pokedex.language import Language
 from pokedex.narrator import Narrator
+from pokedex.reading_cache import ReadingCache
 from tests.dex_fixtures import MOSSLING
-from tests.fakes import WAIT_S, FakeSpeaker, FakeSynth, sentences, wait_until
+from tests.fakes import WAIT_S, FakeSpeaker, FakeSynth, from_cache, sentences, wait_until
 
 
 class Posted:
@@ -55,10 +58,16 @@ def posted() -> Posted:
 
 
 @pytest.fixture
+def readings(tmp_path: Path) -> Path:
+    return tmp_path / "readings"
+
+
+@pytest.fixture
 def narrator(
-    config: Config, synth: FakeSynth, speaker: FakeSpeaker, posted: Posted
+    config: Config, synth: FakeSynth, speaker: FakeSpeaker, posted: Posted, readings: Path
 ) -> Iterator[Narrator]:
-    narrator = Narrator(synth, speaker, config.language.voices, posted)
+    cache = ReadingCache(readings, cap_bytes=1_000_000)
+    narrator = Narrator(synth, speaker, config.language.voices, cache, posted)
     narrator.start()
     yield narrator
     speaker.let_play()
@@ -200,3 +209,92 @@ def test_an_error_while_synthesising_ends_the_reading_as_stopped(
     synth.broken = None
     narrator.read(2, entry, Language.EN)
     assert posted.wait_finished(2)[-1] == ReadingFinished(2, stopped=False)
+
+
+# ---- the Reading cache ----
+
+
+def test_a_completed_reading_is_cached_and_a_stopped_one_is_not(
+    narrator: Narrator,
+    synth: FakeSynth,
+    speaker: FakeSpeaker,
+    posted: Posted,
+    entry: Entry,
+    readings: Path,
+) -> None:
+    synth.loading.open()
+    speaker.playing.close()
+    narrator.read(1, entry, Language.EN)
+    assert speaker.playing.reached.wait(WAIT_S)
+    narrator.stop()
+    posted.wait_finished(1)
+    assert not readings.exists() or list(readings.iterdir()) == []  # not even a part file
+
+    speaker.let_play()
+    narrator.read(2, entry, Language.EN)
+    posted.wait_finished(2)
+    assert [p.suffix for p in readings.iterdir()] == [".wav"]
+
+
+def test_a_repeat_reading_plays_from_the_cache_while_its_voice_still_loads(
+    config: Config, speaker: FakeSpeaker, entry: Entry, readings: Path
+) -> None:
+    # Hear the Reading once with a first Narrator, then switch off (a new Narrator).
+    first_synth, first_posted = FakeSynth(), Posted()
+    first_synth.loading.open()
+    first = Narrator(
+        first_synth,
+        speaker,
+        config.language.voices,
+        ReadingCache(readings, 1_000_000),
+        first_posted,
+    )
+    first.start()
+    speaker.let_play()
+    first.read(1, entry, Language.EN)
+    first_posted.wait_finished(1)
+
+    synth, posted = FakeSynth(), Posted()  # its Voice never finishes loading
+    narrator = Narrator(
+        synth, speaker, config.language.voices, ReadingCache(readings, 1_000_000), posted
+    )
+    narrator.start()
+    narrator.read(1, entry, Language.EN)
+
+    assert posted.wait_finished(1) == [ReadingFinished(1, stopped=False)]
+    assert speaker.played[-1] == from_cache(entry.description)
+    assert synth.made == []
+    assert synth.loads == []
+    # The Voice is still asked for, for the next Reading that is not cached.
+    assert synth.loading.reached.wait(WAIT_S)
+    synth.loading.open()
+
+
+def test_a_reading_from_the_cache_can_be_stopped(
+    narrator: Narrator, synth: FakeSynth, speaker: FakeSpeaker, posted: Posted, entry: Entry
+) -> None:
+    synth.loading.open()
+    narrator.read(1, entry, Language.EN)
+    posted.wait_finished(1)
+
+    speaker.playing.close()
+    speaker.playing.reached.clear()
+    narrator.read(2, entry, Language.EN)
+    assert speaker.playing.reached.wait(WAIT_S)
+    narrator.stop()
+    assert posted.wait_finished(2)[-1] == ReadingFinished(2, stopped=True)
+    assert speaker.played[-1] == from_cache(entry.description)
+
+
+def test_the_cache_directory_can_be_deleted_while_running(
+    narrator: Narrator, synth: FakeSynth, posted: Posted, entry: Entry, readings: Path
+) -> None:
+    synth.loading.open()
+    narrator.read(1, entry, Language.EN)
+    posted.wait_finished(1)
+    shutil.rmtree(readings)
+
+    narrator.read(2, entry, Language.EN)
+    assert posted.wait_finished(2)[-1] == ReadingFinished(2, stopped=False)
+    assert synth.made == sentences(entry.description) * 2  # synthesised again
+    assert len(list(readings.iterdir())) == 1

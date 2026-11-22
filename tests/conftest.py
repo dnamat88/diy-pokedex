@@ -1,11 +1,12 @@
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops
 
 from pokedex import config as config_module
-from pokedex.config import Config
+from pokedex.config import Config, PathsConfig
 from pokedex.dex import Dex
 from tests.dex_fixtures import seed_dex
 from tests.fakes import FakePorts
@@ -51,8 +52,10 @@ def golden(request: pytest.FixtureRequest, tmp_path: Path) -> Golden:
 
 
 @pytest.fixture
-def config() -> Config:
-    return config_module.load(ROOT / "config.example.toml")
+def config(tmp_path: Path) -> Config:
+    """``config.example.toml``, with the data directory moved to a throwaway one."""
+    loaded = config_module.load(ROOT / "config.example.toml")
+    return replace(loaded, paths=PathsConfig(data_dir=tmp_path / "data"))
 
 
 @pytest.fixture

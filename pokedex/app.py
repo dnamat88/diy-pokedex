@@ -39,6 +39,7 @@ from pokedex.gestures import GestureDetector
 from pokedex.language import Language
 from pokedex.narrator import Narrator
 from pokedex.ports import ButtonEdge, Ports
+from pokedex.reading_cache import READINGS_DIR, ReadingCache
 from pokedex.recognition import Cause, Match, ScanFailure, recognise
 
 log = logging.getLogger(__name__)
@@ -61,7 +62,12 @@ class App:
         self._dex = dex
         self._queue: queue.Queue[Event | ButtonEdge | _Stop | _WorkerCrashed] = queue.Queue()
         self._stopping = threading.Event()
-        self._narrator = Narrator(ports.synth, ports.speaker, config.language.voices, self._post)
+        cache = ReadingCache(
+            config.paths.data_dir / READINGS_DIR, cap_bytes=config.reading.cache_cap_mb * 1_000_000
+        )
+        self._narrator = Narrator(
+            ports.synth, ports.speaker, config.language.voices, cache, self._post
+        )
 
     def run(self) -> None:
         """Run until ``stop()``. An unexpected error ends the process (systemd restarts it)."""

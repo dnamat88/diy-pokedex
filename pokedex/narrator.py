@@ -16,6 +16,11 @@ Two kinds of thread do the work:
   Synth worker hands it one sentence at a time, so the next sentence is being
   synthesised while the current one plays.
 
+A Reading heard before plays from the Reading cache, in one go, without
+waiting for its Voice (which is still loaded, for the next Reading that is not
+cached). A first Reading is written to the cache as it plays and kept there
+only if it completes.
+
 ``stop()`` stops the Speaker at once; the sentence being synthesised is thrown
 away and no further sentence is made or played. A Reading that fails (in the
 Synth or the Speaker) is logged and ends as stopped.
@@ -32,6 +37,7 @@ from pokedex.device import Event, ReadingFinished, VoiceLoading, VoiceReady
 from pokedex.dex import Entry
 from pokedex.language import Language
 from pokedex.ports import AudioChunk, Speaker, Synth
+from pokedex.reading_cache import ReadingCache, key
 
 log = logging.getLogger(__name__)
 
@@ -41,10 +47,11 @@ _FAILED: Final = "failed"
 
 
 class _Reading:
-    def __init__(self, reading_id: int, text: str, language: Language) -> None:
+    def __init__(self, reading_id: int, text: str, language: Language, cache_key: str) -> None:
         self.id = reading_id
         self.text = text
         self.language = language
+        self.cache_key = cache_key
         self.sentences: queue.Queue[AudioChunk | str] = queue.Queue()
         self.stopped = threading.Event()
 
@@ -55,11 +62,13 @@ class Narrator:
         synth: Synth,
         speaker: Speaker,
         voices: Mapping[Language, VoiceConfig],
+        cache: ReadingCache,
         post: Callable[[Event], None],
     ) -> None:
         self._synth = synth
         self._speaker = speaker
         self._voices = voices
+        self._cache = cache
         self._post = post
         self._lock = threading.Condition()
         # Requests waiting for the Synth worker; each new one replaces the last.
@@ -80,11 +89,14 @@ class Narrator:
 
     def read(self, reading_id: int, entry: Entry, language: Language) -> None:
         """Stop any Reading in progress and read ``entry``'s Description in ``language``."""
-        reading = _Reading(reading_id, entry.description, language)
+        text = entry.description
+        reading = _Reading(reading_id, text, language, key(text, self._voices[language]))
         with self._lock:
             self._stop_current()
-            self._current = self._waiting = reading
-            self._wanted_voice = None  # the Reading's Voice is the one wanted now
+            self._current = reading
+            # The Reading's player asks the Synth worker for it, if it is not cached.
+            # Its Voice is the one wanted now either way.
+            self._wanted_voice = language
             self._lock.notify()
         threading.Thread(
             target=self._play, args=(reading,), name=f"reading-{reading_id}", daemon=True
@@ -149,18 +161,17 @@ class Narrator:
     # ---- a Reading's player ----
 
     def _play(self, reading: _Reading) -> None:
-        """Play sentences as they come; always end with one ``ReadingFinished``."""
+        """Play from the cache or sentence by sentence; always end with one ``ReadingFinished``."""
         stopped = True
         try:
-            while True:
-                sentence = reading.sentences.get()
-                if reading.stopped.is_set() or sentence == _FAILED:
-                    break
-                if sentence == _END:
-                    stopped = False
-                    break
-                assert isinstance(sentence, AudioChunk)
-                self._speaker.play(sentence)
+            cached = self._cache.get(reading.cache_key)
+            if cached is not None:
+                if not reading.stopped.is_set():
+                    self._speaker.play(cached)
+                stopped = reading.stopped.is_set()
+            else:
+                self._ask_synth(reading)
+                stopped = self._play_sentences(reading)
         except Exception:
             log.exception("Reading %d: playback failed", reading.id)
         finally:
@@ -169,3 +180,26 @@ class Narrator:
                 if self._current is reading:
                     self._current = None
             self._post(ReadingFinished(reading.id, stopped))
+
+    def _ask_synth(self, reading: _Reading) -> None:
+        with self._lock:
+            if self._current is reading:  # not stopped or replaced already
+                self._waiting = reading
+                self._lock.notify()
+
+    def _play_sentences(self, reading: _Reading) -> bool:
+        """Play and cache sentences until the last one; return whether the Reading stopped."""
+        writer = self._cache.writer(reading.cache_key)
+        try:
+            while True:
+                sentence = reading.sentences.get()
+                if reading.stopped.is_set() or sentence == _FAILED:
+                    return True
+                if sentence == _END:
+                    writer.keep()
+                    return False
+                assert isinstance(sentence, AudioChunk)
+                writer.add(sentence)
+                self._speaker.play(sentence)
+        finally:
+            writer.discard()  # does nothing once kept
