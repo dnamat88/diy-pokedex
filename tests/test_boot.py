@@ -7,6 +7,7 @@ tests/goldens/starting_up-<language>.png and tests/goldens/idle-<language>.png.
 import pytest
 
 from pokedex.config import Config
+from pokedex.dex import Dex
 from pokedex.language import Language
 from tests.conftest import Golden
 from tests.fakes import WAIT_S, FakePorts
@@ -15,9 +16,9 @@ from tests.harness import running
 
 @pytest.mark.parametrize("language", list(Language))
 def test_shows_starting_up_then_idle_once_the_camera_is_ready(
-    config: Config, fakes: FakePorts, golden: Golden, language: Language
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden, language: Language
 ) -> None:
-    with running(config, fakes, boot=language):
+    with running(config, fakes, dex, boot=language):
         # The first screen: project name, "Starting…", "Recognition by AI (online)".
         [starting_up] = fakes.display.wait_for(1)
         golden(starting_up, f"starting_up-{language}")

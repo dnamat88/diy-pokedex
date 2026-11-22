@@ -8,7 +8,8 @@ Every screen has a top bar (Dex number when a Card is shown, Active Language
 chip on the right) and an optional footer hint.
 """
 
-from collections.abc import Callable
+import io
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
@@ -16,6 +17,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from pokedex.dex import Entry, EntryType
 from pokedex.language import Language
 from pokedex.strings import PROJECT_NAME, STRINGS
 
@@ -30,27 +32,75 @@ DIM = "#8b949e"
 RULE = "#21262d"
 CHIP = "#30363d"
 GREEN = "#2ea043"
+AMBER = "#d29922"
+
+ARTWORK = 120  # the Card's Artwork fits in a square this size
+
+# Badge colour per type, by PokeAPI's type key. A key not listed gets OTHER_TYPE.
+TYPE_COLOURS = {
+    "normal": "#a8a878",
+    "fire": "#f08030",
+    "water": "#6890f0",
+    "electric": "#f8d030",
+    "grass": "#78c850",
+    "ice": "#98d8d8",
+    "fighting": "#c03028",
+    "poison": "#a040a0",
+    "ground": "#e0c068",
+    "flying": "#a890f0",
+    "psychic": "#f85888",
+    "bug": "#a8b820",
+    "rock": "#b8a038",
+    "ghost": "#705898",
+    "dragon": "#7038f8",
+    "dark": "#705848",
+    "steel": "#b8b8d0",
+    "fairy": "#ee99ac",
+}
+OTHER_TYPE = "#68a090"
+DARK_TEXT = "#141414"
 
 _FONTS = Path(__file__).parent / "fonts"
 
 
-class Screen(StrEnum):
-    STARTING_UP = "starting_up"
-    IDLE = "idle"
+class ScanStep(StrEnum):
+    CAPTURE = "capture"  # "Hold still…"
+    RECOGNITION = "recognition"  # "Looking…"
 
 
 @dataclass(frozen=True)
-class ScreenState:
-    screen: Screen
+class StartingUp:
+    pass
+
+
+@dataclass(frozen=True)
+class Idle:
+    pass
+
+
+@dataclass(frozen=True)
+class ScanInProgress:
+    step: ScanStep
+
+
+@dataclass(frozen=True)
+class Card:
+    """An Entry on screen. Holds the Entry in every Language, so a Language change
+    re-renders it without looking anything up."""
+
+    entries: Mapping[Language, Entry]
+
+
+type ScreenState = StartingUp | Idle | ScanInProgress | Card
 
 
 def render(state: ScreenState, language: Language) -> Image.Image:
     text = STRINGS[language]
     image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
     draw = ImageDraw.Draw(image)
-    _top_bar(draw, language)
-    match state.screen:
-        case Screen.STARTING_UP:
+    match state:
+        case StartingUp():
+            _top_bar(draw, language)
             _body(
                 draw,
                 [
@@ -61,7 +111,8 @@ def render(state: ScreenState, language: Language) -> Image.Image:
                     _text(text.recognition_online, _font(14), DIM),
                 ],
             )
-        case Screen.IDLE:
+        case Idle():
+            _top_bar(draw, language)
             _body(
                 draw,
                 [
@@ -71,16 +122,59 @@ def render(state: ScreenState, language: Language) -> Image.Image:
                 ],
             )
             _footer(draw, text.press_to_scan)
+        case ScanInProgress(ScanStep.CAPTURE):
+            _top_bar(draw, language)
+            _body(
+                draw,
+                [
+                    _reticle(AMBER),
+                    _gap(16),
+                    _text(text.hold_still, _font(20, bold=True), INK),
+                ],
+            )
+        case ScanInProgress(ScanStep.RECOGNITION):
+            _top_bar(draw, language)
+            _body(
+                draw,
+                [
+                    _dots(AMBER),
+                    _gap(16),
+                    _text(text.looking, _font(20, bold=True), INK),
+                ],
+            )
+        case Card(entries):
+            entry = entries[language]
+            _top_bar(draw, language, dex_number=entry.dex_number)
+            _body(
+                draw,
+                [
+                    _artwork(image, entry.artwork),
+                    _gap(4),
+                    _text(entry.name, _font(20, bold=True), INK),
+                    _gap(4),
+                    _badges(entry.types),
+                ],
+            )
+            _footer(draw, text.press_to_scan_again)
     return image
 
 
 # ---- frame ----
 
 
-def _top_bar(draw: ImageDraw.ImageDraw, language: Language) -> None:
+def _top_bar(draw: ImageDraw.ImageDraw, language: Language, dex_number: int | None = None) -> None:
     font = _font(13)
     draw.line([(0, TOP_BAR - 1), (SIZE, TOP_BAR - 1)], fill=RULE)
-    draw.text((8, TOP_BAR // 2), "DEX", font=font, fill=DIM, anchor="lm")
+    if dex_number is None:
+        draw.text((8, TOP_BAR // 2), "DEX", font=font, fill=DIM, anchor="lm")
+    else:
+        draw.text(
+            (8, TOP_BAR // 2),
+            f"#{dex_number:04d}",
+            font=_font(13, bold=True),
+            fill=INK,
+            anchor="lm",
+        )
     label = language.upper()
     width = draw.textlength(label, font=font)
     right = SIZE - 6
@@ -138,6 +232,58 @@ def _reticle(colour: str) -> _Block:
         draw.ellipse([(cx - dot, cy - dot), (cx + dot, cy + dot)], fill=colour)
 
     return _Block(2 * radius + 1, draw_reticle)
+
+
+def _dots(colour: str) -> _Block:
+    """Three dots: thinking."""
+    radius, spacing = 6, 24
+
+    def draw_dots(draw: ImageDraw.ImageDraw, y: int) -> None:
+        for i in (-1, 0, 1):
+            cx, cy = SIZE // 2 + i * spacing, y + radius
+            draw.ellipse([(cx - radius, cy - radius), (cx + radius, cy + radius)], fill=colour)
+
+    return _Block(2 * radius + 1, draw_dots)
+
+
+def _badges(types: tuple[EntryType, ...]) -> _Block:
+    """One coloured pill per type, side by side, centred. Text is dark on light colours."""
+    font = _font(12, bold=True)
+    height, pad, spacing = 20, 10, 6
+    widths = [int(font.getlength(t.name)) + 2 * pad for t in types]
+
+    def draw_badges(draw: ImageDraw.ImageDraw, y: int) -> None:
+        x = (SIZE - sum(widths) - spacing * (len(types) - 1)) // 2
+        for entry_type, width in zip(types, widths, strict=True):
+            colour = TYPE_COLOURS.get(entry_type.key, OTHER_TYPE)
+            ink = DARK_TEXT if _luminance(colour) > 150 else "#ffffff"
+            draw.rounded_rectangle(
+                [(x, y), (x + width, y + height)], radius=height // 2, fill=colour
+            )
+            draw.text(
+                (x + width // 2, y + height // 2), entry_type.name, font=font, fill=ink, anchor="mm"
+            )
+            x += width + spacing
+
+    return _Block(height + 1, draw_badges)
+
+
+def _luminance(colour: str) -> float:
+    r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def _artwork(image: Image.Image, png: bytes) -> _Block:
+    """The Entry's Artwork, centred, scaled down to fit the Card if needed."""
+    art = Image.open(io.BytesIO(png)).convert("RGBA")
+    art.thumbnail((ARTWORK, ARTWORK))
+
+    def paste(draw: ImageDraw.ImageDraw, y: int) -> None:
+        left = (SIZE - art.width) // 2
+        top = y + (ARTWORK - art.height) // 2
+        image.paste(art, (left, top), art)
+
+    return _Block(ARTWORK, paste)
 
 
 def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
