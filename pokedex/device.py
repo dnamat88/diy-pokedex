@@ -11,7 +11,9 @@ Device asks for the Active Language's Voice at boot and starts a Reading as
 soon as a Card is on screen, without waiting for the Voice: the Narrator
 decides when the Reading can play. Device only follows what the Narrator
 reports, to show "…" in the chip while a Voice loads and the Reading state in
-the Card's footer.
+the Card's footer. A Hold asks for the new Language's Voice; with a Card on
+screen it also stops the Reading, if any, and reads the Card again in the new
+Language.
 
 Device keeps the time of the last ``Tick``, so a No match or Scan failure
 message knows when to give way to Idle, the Language toast when to go, and
@@ -265,13 +267,25 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
             # Redrawn only when the bar moves.
             return _rerender(state, replace(state, hold_percent=round(100 * progress)))
         case _, Hold():
+            stop = _stop_reading(state)
+            language = next_language(state.language)
             state = replace(
                 state,
-                language=next_language(state.language),
+                language=language,
                 hold_percent=None,
                 toast_until=state.now + state.toast_s,
             )
-            return state, [_render(state)]
+            match state.screen:
+                case Card(entries) as card:
+                    # Read the Card again in the new Language, so a child can compare.
+                    reading_id = state.reading_id + 1
+                    new, effects = _show(
+                        replace(state, reading_id=reading_id), replace(card, reading=True)
+                    )
+                    read = StartReading(reading_id, entries[language], language)
+                    return new, [*stop, *effects, LoadVoice(language), read]
+                case _:
+                    return state, [*stop, _render(state), LoadVoice(language)]
         case Idle() | Card() | NoMatchMessage() | ScanFailureMessage(), Press():
             stop = _stop_reading(state)
             scan_id = state.scan_id + 1
