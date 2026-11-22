@@ -1,18 +1,21 @@
-"""Fakes of the nine ports. Tests drive the app through these, never real hardware.
+"""Fakes of the nine ports, and of the System setup uses. Tests never touch real hardware.
 
 Fixtures are invented and code-generated: no Nintendo/TPC content, ever.
 """
 
 import io
+import shutil
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from PIL import Image
 
 from pokedex.ports import AudioChunk, ButtonEdge, Ports
+from pokedex.setup import Completed
 
 WAIT_S = 5.0  # generous: only reached when a test is about to fail
 
@@ -331,3 +334,48 @@ class FakePorts:
             clock=self.clock,
             power=self.power,
         )
+
+
+class FakeSystem:
+    """A Raspberry Pi as setup sees it: raspi-config interfaces, ``sudo cp``/``tee``, a boot id.
+
+    ``commands`` lists every command run. Put a command name in ``missing`` to
+    make it "not found". ``reboot()`` gives a new boot id.
+    """
+
+    def __init__(self, *, spi: bool = False, camera: bool = False) -> None:
+        self.interfaces = {"spi": spi, "camera": camera}
+        self.commands: list[list[str]] = []
+        self.missing: set[str] = set()
+        self.boots = 1
+
+    def run(self, argv: list[str], *, input: str | None = None) -> Completed:
+        self.commands.append(argv)
+        args = argv[1:] if argv[0] == "sudo" else argv
+        if args[0] in self.missing:
+            return Completed(127, "", f"sudo: {args[0]}: command not found")
+        match args:
+            case ["raspi-config", "nonint", action, *value]:
+                kind, _, interface = action.partition("_")
+                if kind == "get":
+                    return Completed(0, "0\n" if self.interfaces[interface] else "1\n", "")
+                self.interfaces[interface] = value == ["0"]
+            case ["cp", "-n", source, target]:
+                if not Path(target).exists():
+                    shutil.copyfile(source, target)
+            case ["tee", target]:
+                Path(target).write_text(input or "")
+                return Completed(0, input or "", "")
+            case _:
+                raise AssertionError(f"unexpected command {argv}")
+        return Completed(0, "", "")
+
+    def boot_id(self) -> str:
+        return f"boot-{self.boots}"
+
+    def reboot(self) -> None:
+        self.boots += 1
+
+    def changes(self) -> list[list[str]]:
+        """The commands that changed something (everything but the ``get_`` queries)."""
+        return [c for c in self.commands if not any(a.startswith("get_") for a in c)]

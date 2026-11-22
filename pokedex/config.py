@@ -6,6 +6,7 @@ token, Account ID) never live here: they come from the environment, through
 the env file that systemd loads.
 """
 
+import re
 import tomllib
 from dataclasses import MISSING, dataclass
 from pathlib import Path
@@ -121,6 +122,30 @@ def load(path: Path) -> Config:
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path}: {e}") from e
     return parse(raw)
+
+
+def loads(text: str) -> Config:
+    """Parse and validate ``config.toml`` text. Raises ``ConfigError`` on any problem."""
+    try:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(str(e)) from e
+    return parse(raw)
+
+
+def with_choices(text: str, *, preset: str, boot: Language) -> str:
+    """``config.toml`` text with the preset and boot Language that setup asks for.
+
+    Only those two values change: comments and hand edits stay. Raises
+    ``ConfigError`` if either line is not there exactly once, or the result is invalid.
+    """
+    for key, value in (("preset", preset), ("boot", str(boot))):
+        pattern = re.compile(rf'^({key}\s*=\s*)"[^"\n]*"', re.MULTILINE)
+        text, count = pattern.subn(lambda m, v=value: f'{m.group(1)}"{v}"', text)
+        if count != 1:
+            raise ConfigError(f'expected one {key} = "…" line, found {count}')
+    loads(text)
+    return text
 
 
 def parse(raw: dict[str, Any]) -> Config:
