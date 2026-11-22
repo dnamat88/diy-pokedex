@@ -38,7 +38,7 @@ class Gate:
 class FakeCamera:
     """Starting blocks until the test calls ``report_ready()``, like a camera warming up.
 
-    Close ``capturing`` to keep a Capture in progress.
+    Close ``capturing`` to keep a Capture in progress. Set ``broken`` to make Captures raise it.
     """
 
     def __init__(self) -> None:
@@ -46,6 +46,7 @@ class FakeCamera:
         self._ready = threading.Event()
         self.capturing = Gate()
         self.captures = 0
+        self.broken: Exception | None = None
 
     def report_ready(self) -> None:
         self._ready.set()
@@ -57,6 +58,8 @@ class FakeCamera:
     def capture(self) -> bytes:
         self.captures += 1
         self.capturing.pass_through()
+        if self.broken is not None:
+            raise self.broken
         buffer = io.BytesIO()
         Image.new("RGB", (64, 48), "#4a7bd0").save(buffer, format="JPEG")
         return buffer.getvalue()

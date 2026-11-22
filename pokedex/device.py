@@ -4,7 +4,10 @@
 hardware or blocks. The runtime feeds it events and carries out the effects it
 returns. Ported from the ``ScreenModel`` reducer of the screen-states prototype
 (branch ``prototype/screen-states``). This slice covers Starting up, Idle, the
-Scan in progress and the Card.
+Scan in progress, the Card, No match and Scan failure.
+
+Device keeps the time of the last ``Tick``, so a No match or Scan failure
+message knows when to give way to Idle.
 
 Every effect that starts work carries an id, and its reply events echo it. A
 reply whose id is not the one Device is waiting for is dropped.
@@ -16,7 +19,18 @@ from dataclasses import dataclass, replace
 from pokedex.dex import Entry
 from pokedex.gestures import Press
 from pokedex.language import Language
-from pokedex.screens import Card, Idle, ScanInProgress, ScanStep, ScreenState, StartingUp
+from pokedex.recognition import Cause
+from pokedex.screens import (
+    Card,
+    Idle,
+    Message,
+    NoMatchMessage,
+    ScanFailureMessage,
+    ScanInProgress,
+    ScanStep,
+    ScreenState,
+    StartingUp,
+)
 
 # ---- events (the runtime posts these) ----
 
@@ -48,7 +62,15 @@ class Recognised:
     entries: Mapping[Language, Entry] | None
 
 
-type Event = Tick | CameraReady | Press | Captured | Recognised
+@dataclass(frozen=True)
+class ScanFailed:
+    """The Scan ``scan_id`` could not complete, because of ``cause``."""
+
+    scan_id: int
+    cause: Cause
+
+
+type Event = Tick | CameraReady | Press | Captured | Recognised | ScanFailed
 
 
 # ---- effects (the runtime carries these out) ----
@@ -67,7 +89,10 @@ class StartCamera:
 
 @dataclass(frozen=True)
 class StartScan:
-    """Capture and recognise in a worker; it replies with ``Captured``, then ``Recognised``."""
+    """Capture and recognise in a worker.
+
+    It replies with ``Captured``, then ``Recognised``; or with ``ScanFailed`` at any point.
+    """
 
     scan_id: int
 
@@ -82,30 +107,52 @@ type Effect = Render | StartCamera | StartScan
 class State:
     screen: ScreenState
     language: Language
+    now: float  # Clock time of the last Tick (or of boot, before the first)
+    message_timeout_s: float  # how long No match and Scan failure stay on screen
     scan_id: int = 0  # the most recent Scan; replies for any other are dropped
+    message_until: float = 0.0  # when the message on screen, if any, gives way to Idle
 
 
-def start(language: Language) -> tuple[State, list[Effect]]:
+def start(
+    language: Language, *, now: float, message_timeout_s: float
+) -> tuple[State, list[Effect]]:
     """The state at boot, and the effects that get the device going."""
-    state = State(screen=StartingUp(), language=language)
+    state = State(
+        screen=StartingUp(), language=language, now=now, message_timeout_s=message_timeout_s
+    )
     return state, [_render(state), StartCamera()]
 
 
 def step(state: State, event: Event) -> tuple[State, list[Effect]]:
     match state.screen, event:
+        case _, Tick(now):
+            state = replace(state, now=now)
+            if isinstance(state.screen, NoMatchMessage | ScanFailureMessage) and (
+                now >= state.message_until
+            ):
+                return _show(state, Idle())
+            return state, []
         case StartingUp(), CameraReady():
             return _show(state, Idle())
-        case Idle() | Card(), Press():
+        case Idle() | Card() | NoMatchMessage() | ScanFailureMessage(), Press():
             scan_id = state.scan_id + 1
             new, effects = _show(replace(state, scan_id=scan_id), ScanInProgress(ScanStep.CAPTURE))
             return new, [*effects, StartScan(scan_id)]
         case ScanInProgress(ScanStep.CAPTURE), Captured(scan_id) if scan_id == state.scan_id:
             return _show(state, ScanInProgress(ScanStep.RECOGNITION))
         case ScanInProgress(), Recognised(scan_id, entries) if scan_id == state.scan_id:
-            # No match gets its own screen in a later slice; until then, back to Idle.
-            return _show(state, Card(entries) if entries is not None else Idle())
+            if entries is None:
+                return _show_message(state, NoMatchMessage())
+            return _show(state, Card(entries))
+        case ScanInProgress(), ScanFailed(scan_id, cause) if scan_id == state.scan_id:
+            return _show_message(state, ScanFailureMessage(cause))
         case _:
             return state, []
+
+
+def _show_message(state: State, message: Message) -> tuple[State, list[Effect]]:
+    until = state.now + state.message_timeout_s
+    return _show(replace(state, message_until=until), message)
 
 
 def _show(state: State, screen: ScreenState) -> tuple[State, list[Effect]]:

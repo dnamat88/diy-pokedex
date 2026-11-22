@@ -16,7 +16,7 @@ from pokedex.language import Language
 from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING
 from tests.fakes import WAIT_S, FakePorts
-from tests.harness import running
+from tests.harness import boot_to_idle, press, running
 
 # The model names the Species and also sends a Dex number of its own, which is wrong:
 # the Dex says the invented Mossling is number 42. The Card must show 42.
@@ -25,19 +25,7 @@ MOSSLING_REPLY = json.dumps(
 )
 assert MOSSLING == 42
 
-IDLE, HOLD_STILL, LOOKING, CARD = 1, 2, 3, 4  # indexes into what the display showed
-
-
-def boot_to_idle(fakes: FakePorts) -> None:
-    fakes.display.wait_for(1)
-    fakes.camera.report_ready()
-    fakes.display.wait_for(IDLE + 1)
-
-
-def press(fakes: FakePorts) -> None:
-    now = fakes.clock.now()
-    fakes.button.edge(pressed=True, at=now)
-    fakes.button.edge(pressed=False, at=now + 0.2)
+HOLD_STILL, LOOKING, CARD = 2, 3, 4  # indexes into what the display showed
 
 
 @pytest.mark.parametrize("language", list(Language))

@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from pokedex.dex import Entry, EntryType
 from pokedex.language import Language
+from pokedex.recognition import Cause
 from pokedex.strings import PROJECT_NAME, STRINGS
 
 SIZE = 240
@@ -33,6 +34,7 @@ RULE = "#21262d"
 CHIP = "#30363d"
 GREEN = "#2ea043"
 AMBER = "#d29922"
+RED = "#f85149"
 
 ARTWORK = 120  # the Card's Artwork fits in a square this size
 
@@ -91,7 +93,20 @@ class Card:
     entries: Mapping[Language, Entry]
 
 
-type ScreenState = StartingUp | Idle | ScanInProgress | Card
+@dataclass(frozen=True)
+class NoMatchMessage:
+    """No match: the Scan found no Species. "?" in amber."""
+
+
+@dataclass(frozen=True)
+class ScanFailureMessage:
+    """Scan failure: the Scan could not complete. "!" in red, then the cause and a hint."""
+
+    cause: Cause
+
+
+type Message = NoMatchMessage | ScanFailureMessage
+type ScreenState = StartingUp | Idle | ScanInProgress | Card | Message
 
 
 def render(state: ScreenState, language: Language) -> Image.Image:
@@ -156,6 +171,31 @@ def render(state: ScreenState, language: Language) -> Image.Image:
                 ],
             )
             _footer(draw, text.press_to_scan_again)
+        case NoMatchMessage():
+            _top_bar(draw, language)
+            _body(
+                draw,
+                [
+                    _sign("?", AMBER),
+                    _gap(16),
+                    _text(text.no_pokemon_found, _font(20, bold=True), INK),
+                ],
+            )
+            _footer(draw, text.press_to_try_again)
+        case ScanFailureMessage(cause):
+            failure = text.failures[cause]
+            _top_bar(draw, language)
+            _body(
+                draw,
+                [
+                    _sign("!", RED),
+                    _gap(12),
+                    _text(failure.cause, _font(20, bold=True), INK),
+                    _gap(6),
+                    _text(failure.hint, _font(15), DIM),
+                ],
+            )
+            _footer(draw, text.press_to_try_again)
     return image
 
 
@@ -232,6 +272,18 @@ def _reticle(colour: str) -> _Block:
         draw.ellipse([(cx - dot, cy - dot), (cx + dot, cy + dot)], fill=colour)
 
     return _Block(2 * radius + 1, draw_reticle)
+
+
+def _sign(glyph: str, colour: str) -> _Block:
+    """A glyph in a filled disc, the size of the reticle: "?" for No match, "!" for failure."""
+    radius = 34
+
+    def draw_sign(draw: ImageDraw.ImageDraw, y: int) -> None:
+        cx, cy = SIZE // 2, y + radius
+        draw.ellipse([(cx - radius, cy - radius), (cx + radius, cy + radius)], fill=colour)
+        draw.text((cx, cy), glyph, font=_font(44, bold=True), fill=BACKGROUND, anchor="mm")
+
+    return _Block(2 * radius + 1, draw_sign)
 
 
 def _dots(colour: str) -> _Block:

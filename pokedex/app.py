@@ -11,7 +11,7 @@ main thread; Device only ever sees Gestures. No asyncio, no extra processes.
 import logging
 import queue
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from pokedex import device, screens
@@ -23,15 +23,16 @@ from pokedex.device import (
     Event,
     Recognised,
     Render,
+    ScanFailed,
     StartCamera,
     StartScan,
     Tick,
 )
-from pokedex.dex import Dex
+from pokedex.dex import Dex, Entry
 from pokedex.gestures import GestureDetector
 from pokedex.language import Language
 from pokedex.ports import ButtonEdge, Ports
-from pokedex.recognition import Match, recognise
+from pokedex.recognition import Cause, Match, ScanFailure, recognise
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,11 @@ class App:
 
     def run(self) -> None:
         """Run until ``stop()``. An unexpected error ends the process (systemd restarts it)."""
-        state, effects = device.start(self._config.language.boot)
+        state, effects = device.start(
+            self._config.language.boot,
+            now=self._ports.clock.now(),
+            message_timeout_s=self._config.timing.message_timeout_s,
+        )
         self._carry_out(effects)
         gestures = GestureDetector(hold_s=self._config.gestures.hold_s)
         self._ports.button.listen(self._queue.put)
@@ -100,15 +105,29 @@ class App:
         self._post(CameraReady())
 
     def _scan(self, scan_id: int) -> None:
-        frame = self._ports.camera.capture()
+        """Post the Scan's outcome. Whatever goes wrong becomes a Scan failure; the app stays up."""
+        try:
+            entries = self._capture_and_recognise(scan_id)
+        except ScanFailure as failure:
+            log.warning("scan %d failed: %s", scan_id, failure)
+            self._post(ScanFailed(scan_id, failure.cause))
+        except Exception:
+            log.exception("scan %d crashed", scan_id)
+            self._post(ScanFailed(scan_id, Cause.UNKNOWN))
+        else:
+            self._post(Recognised(scan_id, entries))
+
+    def _capture_and_recognise(self, scan_id: int) -> Mapping[Language, Entry] | None:
+        """The Entry in every Language, or None for a No match."""
+        try:
+            frame = self._ports.camera.capture()
+        except Exception as e:
+            raise ScanFailure(Cause.CAMERA, f"{type(e).__name__}: {e}") from e
         self._post(Captured(scan_id))
         result = recognise(frame, vision=self._ports.vision, dex=self._dex)
-        entries = None
-        if isinstance(result, Match):
-            entries = {
-                lang: self._dex.entry(result.dex_number, result.form, lang) for lang in Language
-            }
-        self._post(Recognised(scan_id, entries))
+        if not isinstance(result, Match):
+            return None
+        return {lang: self._dex.entry(result.dex_number, result.form, lang) for lang in Language}
 
     def _tick_forever(self) -> None:
         clock = self._ports.clock

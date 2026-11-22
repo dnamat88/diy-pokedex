@@ -4,8 +4,11 @@
 for structured JSON (English Species name, Form label, Confidence) through the
 Vision port, validates the reply and resolves the Species by name in the Dex.
 The model's Dex number, if it sends one, is never trusted: the Dex number
-always comes from the Dex. A reply that cannot be understood raises
-``ScanFailure``.
+always comes from the Dex. A Species name the Dex cannot resolve is a No match.
+
+A reply that cannot be understood raises ``ScanFailure(UNKNOWN)``; an error
+from the Vision port raises ``ScanFailure`` with the cause it points to
+(network, quota, key or unknown).
 """
 
 import json
@@ -14,7 +17,7 @@ from enum import StrEnum
 from typing import Any
 
 from pokedex.dex import Dex
-from pokedex.ports import Vision
+from pokedex.ports import Vision, VisionError
 
 PROMPT = """\
 Look at the most prominent subject in this picture. It may be a toy, a trading \
@@ -30,6 +33,10 @@ Reply with JSON only, no other text, in exactly this shape:
 """
 
 _DEFAULT_FORM_LABELS = {"", "default", "normal"}
+
+# HTTP statuses of a Vision error response, by the Scan failure cause they point to.
+_QUOTA_STATUSES = {402, 429}  # payment required; too many requests / daily allocation used up
+_KEY_STATUSES = {401, 403}  # the API key (or Account ID) is missing, wrong or not allowed
 
 
 @dataclass(frozen=True)
@@ -61,7 +68,7 @@ class ScanFailure(Exception):
 
 
 def recognise(frame: bytes, *, vision: Vision, dex: Dex) -> Match | NoMatch:
-    reply = _parse(vision.ask(frame, PROMPT))
+    reply = _parse(_ask(vision, frame))
     species = reply.get("species")
     form = reply.get("form")
     confidence = reply.get("confidence")
@@ -79,6 +86,30 @@ def recognise(frame: bytes, *, vision: Vision, dex: Dex) -> Match | NoMatch:
     if dex_number is None:
         return NoMatch()
     return Match(dex_number=dex_number, form=_form(form), confidence=float(confidence))
+
+
+def _ask(vision: Vision, frame: bytes) -> str:
+    """The model's reply text, or a ``ScanFailure`` naming why there is none.
+
+    The failure's detail never carries the response body: it may echo the request.
+    """
+    try:
+        return vision.ask(frame, PROMPT)
+    except VisionError as e:
+        detail = "no response" if e.status is None else f"HTTP {e.status}"
+        raise ScanFailure(_cause(e.status), detail) from e
+    except OSError as e:
+        raise ScanFailure(Cause.NETWORK, type(e).__name__) from e
+
+
+def _cause(status: int | None) -> Cause:
+    if status is None:
+        return Cause.NETWORK
+    if status in _QUOTA_STATUSES:
+        return Cause.QUOTA
+    if status in _KEY_STATUSES:
+        return Cause.KEY
+    return Cause.UNKNOWN
 
 
 def _parse(text: str) -> dict[str, Any]:

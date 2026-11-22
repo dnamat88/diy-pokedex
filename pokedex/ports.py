@@ -71,9 +71,26 @@ class Synth(Protocol):
         ...
 
 
+class VisionError(Exception):
+    """The vision service gave no reply text.
+
+    ``status`` is the HTTP status of the error response, or None when no response
+    arrived at all (no network, DNS, TLS, timeout).
+    """
+
+    def __init__(self, status: int | None, detail: str = "") -> None:
+        super().__init__(f"HTTP {status}: {detail}" if status is not None else detail)
+        self.status = status
+
+
 class Vision(Protocol):
     def ask(self, jpeg: bytes, prompt: str) -> str:
-        """Send a Frame and a prompt to the vision model; return its raw reply text."""
+        """Send a Frame and a prompt to the vision model; return its raw reply text.
+
+        Raises ``VisionError`` when the service answers with an error or cannot be
+        reached. A transport ``OSError`` may also escape; it means the same as
+        ``VisionError(None)``.
+        """
         ...
 
 
