@@ -12,6 +12,14 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 
 Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+## Talking to the maintainer
+
+The maintainer is a beginner and this project is meant to teach. In every reply, not only when asked:
+
+- Before a command or step, say what it does, why it is needed and what happens if it is skipped. Break commands down piece by piece.
+- Expand every acronym the first time it appears in a message, e.g. "PR (pull request)", "CI (continuous integration)".
+- Prefer plain words and small analogies to jargon. A short explanation the maintainer follows beats a dense summary they don't.
+
 ## Development
 
 Python 3.13 in a venv, installed only from the hash-pinned lockfile:
