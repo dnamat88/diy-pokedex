@@ -15,8 +15,8 @@ from pokedex.dex import Dex
 from pokedex.language import Language
 from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING_ENTRIES
-from tests.fakes import WAIT_S, FakePorts, sentences
-from tests.harness import boot_to_idle, hold_down, press, running
+from tests.fakes import WAIT_S, FakePorts, from_cache, sentences
+from tests.harness import IDLE, boot_to_idle, hold_down, press, running
 from tests.test_scan import CARD, CARD_READING, HOLD_STILL, MOSSLING_REPLY
 
 DESCRIPTION = {language: entry[2] for language, entry in MOSSLING_ENTRIES.items()}
@@ -91,6 +91,24 @@ def test_a_press_during_a_reading_stops_it_and_starts_a_new_scan(
         new_card = CARD_READING + 1 + (CARD - HOLD_STILL)
         golden(fakes.display.wait_for(new_card + 1)[new_card], "card-en")
     assert fakes.speaker.played == [FIRST, FIRST, SECOND]
+
+
+def test_a_reading_heard_before_plays_from_the_cache(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
+) -> None:
+    fakes.vision.replies += [MOSSLING_REPLY, MOSSLING_REPLY]
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        press(fakes)
+        fakes.display.wait_for(CARD + 1)
+
+        # The same Subject again: the Reading is not synthesised a second time.
+        press(fakes)
+        second_card = CARD + (CARD - IDLE)
+        golden(fakes.display.wait_for(second_card + 1)[second_card], "card-en")
+    assert fakes.synth.made == [FIRST, SECOND]
+    assert fakes.speaker.played == [FIRST, SECOND, from_cache(DESCRIPTION[Language.EN])]
+    assert list((config.paths.data_dir / "readings").glob("*.wav")) != []
 
 
 def test_an_error_while_synthesising_stops_the_reading_and_keeps_the_card(

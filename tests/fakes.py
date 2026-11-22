@@ -116,6 +116,17 @@ def sentences(text: str) -> list[str]:
     return [s.strip() for s in text.split(".") if s.strip()]
 
 
+def _pcm(sentence: str) -> bytes:
+    """FakeSynth's audio for a sentence: its text, padded to whole 16-bit samples."""
+    pcm = sentence.encode()
+    return pcm + b" " * (len(pcm) % 2)
+
+
+def from_cache(text: str) -> str:
+    """What FakeSpeaker records for a Reading played from the cache: one chunk, all sentences."""
+    return b"".join(_pcm(s) for s in sentences(text)).decode().rstrip()
+
+
 class FakeSpeaker:
     """Records the text of every chunk played (FakeSynth puts it in the PCM).
 
@@ -131,7 +142,7 @@ class FakeSpeaker:
 
     def play(self, chunk: AudioChunk) -> None:
         with self._changed:
-            self.played.append(chunk.pcm.decode())
+            self.played.append(chunk.pcm.decode().rstrip())
             self._cut = False
         self.playing.reached.set()
         with self._changed:
@@ -179,7 +190,7 @@ class FakeSynth:
                 if self.broken is not None and i > 0:
                     raise self.broken
                 self.made.append(sentence)
-            yield AudioChunk(pcm=sentence.encode(), sample_rate=16000)
+            yield AudioChunk(pcm=_pcm(sentence), sample_rate=16000)
 
     @contextmanager
     def _alone(self) -> Iterator[None]:

@@ -102,6 +102,10 @@ _Avoid_: Voice line, Narration, TTS
 The synthetic voice used for Readings in one Language.
 _Avoid_: Speaker, TTS
 
+**Reading cache**:
+The audio of completed Readings kept on the device, so a Reading heard before starts at once without its Voice. Apart from the Dex and disposable.
+_Avoid_: Audio cache, Dex
+
 ### Button
 
 **Gesture**:
