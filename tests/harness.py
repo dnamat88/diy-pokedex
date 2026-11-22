@@ -49,3 +49,13 @@ def press(fakes: FakePorts) -> None:
     now = fakes.clock.now()
     fakes.button.edge(pressed=True, at=now)
     fakes.button.edge(pressed=False, at=now + 0.2)
+
+
+def hold_down(fakes: FakePorts, seconds: float) -> None:
+    """Push the button and keep it down for ``seconds`` of Clock time (one Tick at the end)."""
+    fakes.button.edge(pressed=True, at=fakes.clock.now())
+    fakes.clock.advance(seconds)
+
+
+def release(fakes: FakePorts) -> None:
+    fakes.button.edge(pressed=False, at=fakes.clock.now())

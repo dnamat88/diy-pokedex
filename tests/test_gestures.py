@@ -1,57 +1,111 @@
-"""GestureDetector: raw button edges in, Gestures out. Timing at the threshold."""
+"""GestureDetector: raw button edges in, Gestures out. Timing at both thresholds."""
 
-from pokedex.gestures import GestureDetector, Press
+from pokedex.gestures import GestureDetector, Hold, HoldProgress, Press
 from pokedex.ports import ButtonEdge
 
 HOLD_S = 1.0
+LONG_HOLD_S = 4.0
 
 
-def push(down_at: float, up_at: float, detector: GestureDetector | None = None) -> list:
-    detector = detector or GestureDetector(hold_s=HOLD_S)
-    detector, down = detector.edge(ButtonEdge(pressed=True, at=down_at))
+def detector(hold_s: float = HOLD_S, long_hold_s: float = LONG_HOLD_S) -> GestureDetector:
+    return GestureDetector(hold_s=hold_s, long_hold_s=long_hold_s)
+
+
+def push(down_at: float, up_at: float, gestures: GestureDetector | None = None) -> list:
+    gestures = gestures or detector()
+    gestures, down = gestures.edge(ButtonEdge(pressed=True, at=down_at))
     assert down == []
-    _, up = detector.edge(ButtonEdge(pressed=False, at=up_at))
+    _, up = gestures.edge(ButtonEdge(pressed=False, at=up_at))
     return up
+
+
+def held_down(down_at: float) -> GestureDetector:
+    gestures, _ = detector().edge(ButtonEdge(pressed=True, at=down_at))
+    return gestures
+
+
+# ---- Press threshold ----
 
 
 def test_a_short_push_is_a_press() -> None:
     assert push(10.0, 10.2) == [Press()]
 
 
-def test_released_just_before_the_threshold_is_a_press() -> None:
+def test_released_just_before_the_hold_threshold_is_a_press() -> None:
     assert push(10.0, 10.0 + HOLD_S - 0.001) == [Press()]
 
 
-def test_released_at_the_threshold_is_not_a_press() -> None:
-    assert push(10.0, 10.0 + HOLD_S) == []
+def test_released_at_the_hold_threshold_is_a_hold() -> None:
+    assert push(10.0, 10.0 + HOLD_S) == [Hold()]
 
 
-def test_released_after_the_threshold_is_not_a_press() -> None:
-    assert push(10.0, 12.5) == []
+def test_released_between_the_thresholds_is_a_hold() -> None:
+    assert push(10.0, 12.5) == [Hold()]
 
 
-def test_the_threshold_comes_from_the_caller() -> None:
-    assert push(10.0, 10.4, GestureDetector(hold_s=0.5)) == [Press()]
-    assert push(10.0, 10.6, GestureDetector(hold_s=0.5)) == []
+# ---- Long hold threshold ----
+
+
+def test_released_just_before_the_long_hold_threshold_is_a_hold() -> None:
+    assert push(10.0, 10.0 + LONG_HOLD_S - 0.001) == [Hold()]
+
+
+def test_released_at_the_long_hold_threshold_is_not_a_hold() -> None:
+    assert push(10.0, 10.0 + LONG_HOLD_S) == []
+
+
+def test_released_after_the_long_hold_threshold_is_not_a_hold() -> None:
+    assert push(10.0, 20.0) == []
+
+
+def test_the_thresholds_come_from_the_caller() -> None:
+    short = detector(hold_s=0.5, long_hold_s=2.0)
+    assert push(10.0, 10.4, short) == [Press()]
+    assert push(10.0, 10.6, short) == [Hold()]
+    assert push(10.0, 12.0, short) == []
+
+
+# ---- HoldProgress while the button is down ----
+
+
+def test_no_progress_before_the_hold_threshold() -> None:
+    assert held_down(10.0).tick(10.0 + HOLD_S - 0.001) == []
+
+
+def test_progress_from_the_hold_threshold_with_the_time_held() -> None:
+    gestures = held_down(10.0)
+    assert gestures.tick(10.0 + HOLD_S) == [HoldProgress(HOLD_S)]
+    assert gestures.tick(12.5) == [HoldProgress(2.5)]
+
+
+def test_no_progress_from_the_long_hold_threshold() -> None:
+    assert held_down(10.0).tick(10.0 + LONG_HOLD_S) == []
+
+
+def test_no_progress_while_the_button_is_up() -> None:
+    assert detector().tick(10.0) == []
+    gestures, _ = held_down(10.0).edge(ButtonEdge(pressed=False, at=11.5))
+    assert gestures.tick(12.0) == []
+
+
+# ---- odd edges ----
 
 
 def test_a_release_without_a_push_does_nothing() -> None:
-    _, gestures = GestureDetector(hold_s=HOLD_S).edge(ButtonEdge(pressed=False, at=10.0))
+    _, gestures = detector().edge(ButtonEdge(pressed=False, at=10.0))
     assert gestures == []
 
 
 def test_a_repeated_down_edge_keeps_the_first_one() -> None:
-    detector = GestureDetector(hold_s=HOLD_S)
-    detector, _ = detector.edge(ButtonEdge(pressed=True, at=10.0))
-    detector, _ = detector.edge(ButtonEdge(pressed=True, at=10.9))
-    _, gestures = detector.edge(ButtonEdge(pressed=False, at=11.5))
-    assert gestures == []  # held 1.5 s from the first down edge
+    gestures = held_down(10.0)
+    gestures, _ = gestures.edge(ButtonEdge(pressed=True, at=10.9))
+    _, detected = gestures.edge(ButtonEdge(pressed=False, at=11.5))
+    assert detected == [Hold()]  # held 1.5 s from the first down edge
 
 
 def test_each_push_is_timed_on_its_own() -> None:
-    detector = GestureDetector(hold_s=HOLD_S)
-    detector, _ = detector.edge(ButtonEdge(pressed=True, at=10.0))
-    detector, _ = detector.edge(ButtonEdge(pressed=False, at=12.0))
-    detector, _ = detector.edge(ButtonEdge(pressed=True, at=20.0))
-    _, gestures = detector.edge(ButtonEdge(pressed=False, at=20.3))
-    assert gestures == [Press()]
+    gestures = held_down(10.0)
+    gestures, _ = gestures.edge(ButtonEdge(pressed=False, at=12.0))
+    gestures, _ = gestures.edge(ButtonEdge(pressed=True, at=20.0))
+    _, detected = gestures.edge(ButtonEdge(pressed=False, at=20.3))
+    assert detected == [Press()]

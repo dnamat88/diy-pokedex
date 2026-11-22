@@ -28,6 +28,7 @@ class UiText:
     form_unknown: str
     no_pokemon_found: str
     press_to_try_again: str
+    release_for: str  # over the Hold overlay, above the next Language's name
     failures: Mapping[Cause, FailureText]
 
 
@@ -46,6 +47,7 @@ STRINGS: dict[Language, UiText] = {
         form_unknown="Form unknown",
         no_pokemon_found="No Pokémon found",
         press_to_try_again="Press to try again",
+        release_for="Release for",
         failures={
             Cause.NETWORK: FailureText("No Wi-Fi", "Check the network"),
             Cause.QUOTA: FailureText("Daily limit reached", "Try again tomorrow"),
@@ -66,6 +68,7 @@ STRINGS: dict[Language, UiText] = {
         form_unknown="Forme inconnue",
         no_pokemon_found="Aucun Pokémon trouvé",
         press_to_try_again="Appuie pour réessayer",
+        release_for="Relâche pour",
         failures={
             Cause.NETWORK: FailureText("Pas de Wi-Fi", "Vérifie le réseau"),
             Cause.QUOTA: FailureText("Limite du jour atteinte", "Réessaie demain"),
@@ -86,6 +89,7 @@ STRINGS: dict[Language, UiText] = {
         form_unknown="Forma sconosciuta",
         no_pokemon_found="Nessun Pokémon trovato",
         press_to_try_again="Premi per riprovare",
+        release_for="Rilascia per",
         failures={
             Cause.NETWORK: FailureText("Niente Wi-Fi", "Controlla la rete"),
             Cause.QUOTA: FailureText("Limite giornaliero raggiunto", "Riprova domani"),
