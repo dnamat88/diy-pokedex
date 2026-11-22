@@ -5,7 +5,9 @@ committed (``pokedex/fonts``, OFL), Pillow is pinned, and text uses Pillow's
 basic layout engine (no system libraries).
 
 Every screen has a top bar (Dex number when a Card is shown, Active Language
-chip on the right) and an optional footer hint.
+chip on the right) and an optional footer hint. An Overlay can sit on top of
+any screen: the Hold overlay while the button is held, or the toast after a
+Language change.
 """
 
 import io
@@ -32,6 +34,7 @@ INK = "#e6edf3"
 DIM = "#8b949e"
 RULE = "#21262d"
 CHIP = "#30363d"
+PANEL = "#161b22"
 GREEN = "#2ea043"
 AMBER = "#d29922"
 RED = "#f85149"
@@ -114,7 +117,22 @@ type Message = NoMatchMessage | ScanFailureMessage
 type ScreenState = StartingUp | Idle | ScanInProgress | Card | Message
 
 
-def render(state: ScreenState, language: Language) -> Image.Image:
+@dataclass(frozen=True)
+class HoldOverlay:
+    """The button is held past the Press threshold: "Release for <next Language>"."""
+
+    next_language: Language
+
+
+@dataclass(frozen=True)
+class LanguageToast:
+    """Just after a Hold: the new Active Language's name, over the footer."""
+
+
+type Overlay = HoldOverlay | LanguageToast
+
+
+def render(state: ScreenState, language: Language, overlay: Overlay | None = None) -> Image.Image:
     text = STRINGS[language]
     image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
     draw = ImageDraw.Draw(image)
@@ -209,6 +227,18 @@ def render(state: ScreenState, language: Language) -> Image.Image:
                 ],
             )
             _footer(draw, text.press_to_try_again)
+    match overlay:
+        case HoldOverlay(next_language):
+            _panel(
+                draw,
+                [
+                    _text(text.release_for, _font(15), DIM),
+                    _gap(4),
+                    _text(STRINGS[next_language].language_name, _font(24, bold=True), INK),
+                ],
+            )
+        case LanguageToast():
+            _toast(draw, text.language_name)
     return image
 
 
@@ -239,6 +269,34 @@ def _footer(draw: ImageDraw.ImageDraw, hint: str) -> None:
     top = SIZE - FOOTER
     draw.line([(0, top), (SIZE, top)], fill=RULE)
     draw.text((SIZE // 2, top + FOOTER // 2), hint, font=_font(14), fill=DIM, anchor="mm")
+
+
+# ---- overlays ----
+
+
+def _panel(draw: ImageDraw.ImageDraw, blocks: list["_Block"]) -> None:
+    """A framed panel over the whole body, hiding the screen under it, holding ``blocks``."""
+    inset = 6
+    draw.rounded_rectangle(
+        [(inset, TOP_BAR + inset), (SIZE - inset, SIZE - FOOTER - inset)],
+        radius=10,
+        fill=PANEL,
+        outline=AMBER,
+        width=2,
+    )
+    _body(draw, blocks)
+
+
+def _toast(draw: ImageDraw.ImageDraw, message: str) -> None:
+    """A green pill in place of the footer hint."""
+    font = _font(14, bold=True)
+    draw.rectangle([(0, SIZE - FOOTER + 1), (SIZE, SIZE)], fill=BACKGROUND)  # hide the hint
+    width = font.getlength(message) + 28
+    left, top, bottom = (SIZE - width) / 2, SIZE - FOOTER + 3, SIZE - 3
+    draw.rounded_rectangle(
+        [(left, top), (left + width, bottom)], radius=(bottom - top) // 2, fill=GREEN
+    )
+    draw.text((SIZE // 2, (top + bottom) // 2), message, font=font, fill="#ffffff", anchor="mm")
 
 
 # ---- body layout: a vertical stack of blocks, centred between bar and footer ----

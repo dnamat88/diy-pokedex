@@ -5,7 +5,8 @@ through ``device.step`` and carries out the effects. Slow work (starting the
 camera, later Recognition and Readings) runs in worker threads that post their
 results back as events. A ticker thread posts ``Tick(now)`` from the Clock
 about every 50 ms. Raw button edges go through the GestureDetector on the
-main thread; Device only ever sees Gestures. No asyncio, no extra processes.
+main thread, and so does each Tick, so it can report a push still in
+progress; Device only ever sees Gestures. No asyncio, no extra processes.
 """
 
 import logging
@@ -61,10 +62,14 @@ class App:
             self._config.language.boot,
             now=self._ports.clock.now(),
             message_timeout_s=self._config.timing.message_timeout_s,
+            toast_s=self._config.timing.toast_s,
         )
-        self._carry_out(effects)
-        gestures = GestureDetector(hold_s=self._config.gestures.hold_s)
+        gestures = GestureDetector(
+            hold_s=self._config.gestures.hold_s, long_hold_s=self._config.gestures.long_hold_s
+        )
+        # Listen before the first screen, so a push during Starting up is queued, not lost.
         self._ports.button.listen(self._queue.put)
+        self._carry_out(effects)
         self._spawn("ticker", self._tick_forever)
         while True:
             item = self._queue.get()
@@ -76,6 +81,12 @@ class App:
                 case ButtonEdge():
                     gestures, detected = gestures.edge(item)
                     for gesture in detected:
+                        state, effects = device.step(state, gesture)
+                        self._carry_out(effects)
+                case Tick(now):
+                    state, effects = device.step(state, item)
+                    self._carry_out(effects)
+                    for gesture in gestures.tick(now):
                         state, effects = device.step(state, gesture)
                         self._carry_out(effects)
                 case _:
@@ -93,8 +104,8 @@ class App:
     def _carry_out(self, effects: list[Effect]) -> None:
         for effect in effects:
             match effect:
-                case Render(screen, language):
-                    self._ports.display.show(screens.render(screen, language))
+                case Render(screen, language, overlay):
+                    self._ports.display.show(screens.render(screen, language, overlay))
                 case StartCamera():
                     self._spawn("camera", self._start_camera)
                 case StartScan(scan_id):

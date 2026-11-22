@@ -82,6 +82,7 @@ class AudioConfig:
 class TimingConfig:
     tick_s: float
     message_timeout_s: float
+    toast_s: float
 
 
 @dataclass(frozen=True)

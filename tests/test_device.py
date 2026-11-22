@@ -31,7 +31,7 @@ def entries(tmp_path: Path) -> dict[Language, Entry]:
 
 def on(screen: ScreenState) -> State:
     """Device showing ``screen``, waiting for replies to Scan 2."""
-    return State(screen, Language.EN, now=1000.0, message_timeout_s=10.0, scan_id=2)
+    return State(screen, Language.EN, now=1000.0, message_timeout_s=10.0, toast_s=1.5, scan_id=2)
 
 
 def test_a_reply_for_an_older_scan_is_dropped(entries: dict[Language, Entry]) -> None:
