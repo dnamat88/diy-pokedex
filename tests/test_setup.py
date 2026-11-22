@@ -1,6 +1,10 @@
-"""Setup (``python -m pokedex setup``) against fakes: phases, questions, files, secrets."""
+"""Setup (``python -m pokedex setup``) against fakes: phases, questions, files, secrets,
+downloads, the service, upgrades and uninstall."""
 
+import hashlib
 import io
+import re
+import sqlite3
 import stat
 from collections.abc import Mapping
 from pathlib import Path
@@ -8,13 +12,15 @@ from pathlib import Path
 import pytest
 
 from pokedex import config as config_module
+from pokedex import dex as dex_module
 from pokedex import setup as pokedex_setup
 from pokedex.config import VisionPreset
 from pokedex.language import Language
 from pokedex.ports import VisionError
-from pokedex.setup import FAILED, OK, REBOOT_NEEDED, Options, Paths, Terminal
+from pokedex.setup import FAILED, OK, REBOOT_NEEDED, Options, Paths, Terminal, VoiceDownload
 from tests.conftest import ROOT
-from tests.fakes import FakeClock, FakeSystem, FakeVision
+from tests.fakes import FakeDownloader, FakeSystem, FakeVision, StepClock
+from tests.pokeapi_fixtures import SPECIES_COUNT, fake_pokeapi
 
 # Invented secrets, distinctive enough to search for in every file.
 TOKEN = "invented-token-" * 3
@@ -30,6 +36,36 @@ dtoverlay=vc4-kms-v3d
 
 [all]
 """
+
+
+# Two invented Voices: their "model files" are a few made-up bytes.
+VOICE_BYTES = {
+    "xx_XX-alpha-medium.onnx": b"invented model alpha",
+    "xx_XX-alpha-medium.onnx.json": b'{"invented": "alpha"}',
+    "yy_YY-beta-low.onnx": b"invented model beta",
+    "yy_YY-beta-low.onnx.json": b'{"invented": "beta"}',
+}
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+VOICES = tuple(
+    VoiceDownload(
+        model,
+        f"xx/{model}",
+        _sha256(VOICE_BYTES[f"{model}.onnx"]),
+        _sha256(VOICE_BYTES[f"{model}.onnx.json"]),
+        f"invented credit for {model}",
+    )
+    for model in ("xx_XX-alpha-medium", "yy_YY-beta-low")
+)
+
+
+def voice_url(name: str) -> str:
+    model = name.removesuffix(".json").removesuffix(".onnx")
+    return f"{pokedex_setup.VOICES_URL}/xx/{model}/{name}"
 
 
 class NoMoreAnswers(AssertionError):
@@ -50,9 +86,17 @@ class World:
             example=tmp_path / "config.example.toml",
             env_file=tmp_path / "home" / ".config" / "pokedex" / "env",
             boot_config=tmp_path / "config.txt",
+            service_file=tmp_path / "etc" / "pokedex.service",
+            polkit_rule=tmp_path / "etc" / "50-pokedex-poweroff.rules",
+            clone=tmp_path / "clone",
         )
         self.paths.boot_config.write_text(BOOT_CONFIG)
+        self.paths.service_file.parent.mkdir()
         self.system = FakeSystem(spi=True, camera=True)
+        self.downloader = FakeDownloader()
+        self.downloader.files = {voice_url(name): data for name, data in VOICE_BYTES.items()}
+        self.pokeapi = fake_pokeapi()
+        self.clock = StepClock()
         self.vision = FakeVision()
         self.vision_envs: list[dict[str, str]] = []
         self.answers: list[str] = []
@@ -76,10 +120,13 @@ class World:
             self.paths,
             system=self.system,
             vision_for=vision_for,
-            clock=FakeClock(),
+            downloader=self.downloader,
+            pokeapi=self.pokeapi,
+            clock=self.clock,
             terminal=Terminal(ask=self._ask, ask_secret=self._ask_secret, out=self.out),
             env=self.env,
             started_at="2026-01-01T00:00:00+00:00",
+            voices=VOICES,
         )
 
     def _ask(self, prompt: str) -> str:
@@ -171,7 +218,8 @@ def test_a_rerun_before_the_reboot_still_stops_and_after_it_goes_on(tmp_path: Pa
 
 def test_interfaces_already_on_change_nothing(world: World) -> None:
     install_free(world)
-    assert world.system.changes() == []
+    changes = " ".join(" ".join(c) for c in world.system.changes())
+    assert "raspi-config" not in changes and str(world.paths.boot_config) not in changes
     assert "already on" in world.output()
 
 
@@ -390,12 +438,21 @@ def test_a_rerun_skips_every_finished_step_and_overwrites_nothing(world: World) 
     files = [world.paths.config, world.paths.env_file, world.data_dir / "terms-accepted"]
     before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]
 
+    world.system.commands.clear()
+
     assert world.run(interactive=True) == OK  # interactive, yet it asks nothing
 
     assert world.prompts == []
     assert len(world.vision.asked) == 1
     assert [(f.read_bytes(), f.stat().st_mtime_ns) for f in files] == before
     assert "config.toml kept" in world.output()
+    assert world.downloader.requests == [voice_url(name) for name in VOICE_BYTES]  # first run
+    assert "Dex complete, kept" in world.output()
+    # Only the self-test and the restart (how an upgrade takes effect) run again.
+    assert world.system.changes() == [
+        ["sudo", "systemctl", "stop", "pokedex.service"],
+        ["sudo", "systemctl", "restart", "pokedex.service"],
+    ]
 
 
 def test_a_flag_that_would_be_ignored_asks_for_reconfigure(world: World) -> None:
@@ -488,3 +545,305 @@ def test_the_log_records_each_run(world: World) -> None:
     log = world.log()
     assert log.count("=== setup started 2026-01-01T00:00:00+00:00") == 2
     assert "✔ Credentials" in log
+
+
+# ── Voices ───────────────────────────────────────────────────────────────────
+
+
+def voices_dir(world: World) -> Path:
+    return world.data_dir / "voices"
+
+
+def test_voices_are_downloaded_at_the_pinned_revision_and_verified(world: World) -> None:
+    install_free(world)
+
+    assert world.downloader.requests == [voice_url(name) for name in VOICE_BYTES]
+    assert all(
+        f"/resolve/{pokedex_setup.VOICES_REVISION}/" in url for url in world.downloader.requests
+    )
+    for name, data in VOICE_BYTES.items():
+        assert (voices_dir(world) / name).read_bytes() == data
+    assert not list(voices_dir(world).glob("*.part"))
+    assert "✔ xx_XX-alpha-medium.onnx: 0.0 MB, sha256 verified" in world.output()
+
+
+def test_a_checksum_mismatch_fails_the_phase_and_keeps_nothing(world: World) -> None:
+    world.downloader.files[voice_url("yy_YY-beta-low.onnx")] = b"not the pinned bytes"
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+
+    assert world.run(**NON_INTERACTIVE_FREE) == FAILED
+
+    assert (
+        "✘ Voices" in world.output() and "yy_YY-beta-low.onnx: checksum mismatch" in world.output()
+    )
+    assert not (voices_dir(world) / "yy_YY-beta-low.onnx").exists()
+    assert not list(voices_dir(world).glob("*.part"))
+    assert "· Prefetch" in world.output() and "· Start" in world.output()
+
+
+def test_a_dropped_download_is_resumed_by_a_rerun_without_fetching_twice(world: World) -> None:
+    world.downloader.drop_at = voice_url("yy_YY-beta-low.onnx")
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+    assert world.run(**NON_INTERACTIVE_FREE) == FAILED
+    assert "could not download yy_YY-beta-low.onnx (ConnectionResetError)" in world.output()
+    assert not list(voices_dir(world).glob("*.part"))
+
+    world.downloader.drop_at = None
+    world.downloader.requests.clear()
+    assert world.run(interactive=False) == OK
+
+    assert world.downloader.requests == [
+        voice_url("yy_YY-beta-low.onnx"),
+        voice_url("yy_YY-beta-low.onnx.json"),
+    ]
+
+
+def test_a_damaged_voice_file_is_downloaded_again(world: World) -> None:
+    install_free(world)
+    (voices_dir(world) / "xx_XX-alpha-medium.onnx").write_bytes(b"damaged")
+    world.downloader.requests.clear()
+
+    assert world.run(interactive=False) == OK
+
+    assert world.downloader.requests == [voice_url("xx_XX-alpha-medium.onnx")]
+    assert (voices_dir(world) / "xx_XX-alpha-medium.onnx").read_bytes() == VOICE_BYTES[
+        "xx_XX-alpha-medium.onnx"
+    ]
+
+
+def test_the_real_pins_name_the_voices_of_the_example_config() -> None:
+    example = config_module.load(ROOT / "config.example.toml")
+    assert [v.model for v in pokedex_setup.VOICES] == [
+        example.language.voices[language].model for language in Language
+    ]
+    assert len(pokedex_setup.VOICES_REVISION) == 40
+    for voice in pokedex_setup.VOICES:
+        for name, sha256 in voice.files():
+            assert name.startswith(voice.model) and len(sha256) == 64
+            int(sha256, 16)  # hexadecimal
+        assert voice.folder.endswith(voice.model.split("-", 1)[1].replace("-", "/"))
+        assert voice.credit
+
+
+# ── Prefetch ─────────────────────────────────────────────────────────────────
+
+
+def test_prefetch_fills_the_dex_with_a_progress_bar(world: World) -> None:
+    install_free(world)
+
+    assert dex_module.is_complete(world.data_dir)
+    assert f"{SPECIES_COUNT}/{SPECIES_COUNT} Species" in world.output()
+    assert (
+        "✔ Prefetch" in world.output() and f"Dex filled: {SPECIES_COUNT} Species" in world.output()
+    )
+
+
+def test_the_service_is_not_started_before_prefetch_completes(world: World) -> None:
+    world.pokeapi.drop_at = "pokemon-species/2"
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+
+    assert world.run(**NON_INTERACTIVE_FREE) == FAILED
+
+    assert "PokeAPI stopped answering (ConnectionResetError): rerun to resume" in world.output()
+    systemd = [c for c in world.system.changes() if "systemctl" in c]
+    assert systemd == [] and not world.paths.service_file.exists()
+    assert not world.system.active and not world.system.enabled
+    for later in ("Service", "Self-test", "Start"):
+        assert f"· {later}" in world.output()
+
+    world.pokeapi.drop_at = None
+    assert world.run(interactive=False) == OK
+    assert "Dex resumed and completed" in world.output()
+    assert world.system.active
+
+
+def test_an_upgrade_rebuilds_the_dex_only_on_schema_change_and_keeps_the_readings(
+    world: World,
+) -> None:
+    install_free(world)
+    reading = world.data_dir / "readings" / "invented.wav"
+    reading.parent.mkdir()
+    reading.write_bytes(b"invented audio")
+    world.pokeapi.requests.clear()
+
+    assert world.run(interactive=False) == OK  # same schema: nothing fetched
+    assert world.pokeapi.requests == []
+
+    with sqlite3.connect(world.data_dir / dex_module.DEX_FILE) as db:  # an older Dex
+        db.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'")
+    db.close()
+    service_up_while_fetching = []
+    resource = world.pokeapi.resource
+
+    def watched(path: str) -> dict[str, object]:
+        service_up_while_fetching.append(world.system.active)
+        return resource(path)
+
+    world.pokeapi.resource = watched  # type: ignore[method-assign]
+
+    assert world.run(interactive=False) == OK
+
+    assert f"Dex rebuilt (schema 1 → {dex_module.SCHEMA_VERSION})" in world.output()
+    assert dex_module.stored_version(world.data_dir) == dex_module.SCHEMA_VERSION
+    assert service_up_while_fetching and not any(service_up_while_fetching)
+    assert reading.read_bytes() == b"invented audio"
+    assert world.system.active  # restarted at the end
+
+
+# ── Service, self-test and start ─────────────────────────────────────────────
+
+
+def test_the_service_runs_as_the_cloner_and_restarts_on_failure(world: World) -> None:
+    install_free(world)
+
+    unit = world.paths.service_file.read_text()
+    for line in (
+        "User=cloner",
+        "Restart=on-failure",
+        f"EnvironmentFile={world.paths.env_file}",
+        f"WorkingDirectory={world.paths.clone}",
+        f"ExecStart={world.paths.clone}/.venv/bin/python -m pokedex"
+        f" --config {world.paths.config} run",
+        "WantedBy=multi-user.target",
+    ):
+        assert line in unit.splitlines()
+    assert TOKEN not in unit and ACCOUNT not in unit  # secrets stay in the env file
+    assert world.system.enabled and world.system.active
+    assert ["sudo", "systemctl", "daemon-reload"] in world.system.commands
+
+
+def test_the_polkit_rule_allows_the_cloner_power_off_only(world: World) -> None:
+    install_free(world)
+
+    rule = world.paths.polkit_rule.read_text()
+    assert set(re.findall(r'action\.id == "([^"]+)"', rule)) == {
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions",
+    }
+    assert re.findall(r'subject\.user == "([^"]+)"', rule) == ["cloner"]
+    assert rule.count("polkit.Result.YES") == 1 and "polkit.Result.AUTH" not in rule
+
+
+def test_missing_groups_are_added_once(world: World) -> None:
+    world.system.groups = {"cloner"}
+    install_free(world)
+    assert ["sudo", "usermod", "-aG", "gpio,spi,video,audio", "cloner"] in world.system.commands
+    world.system.commands.clear()
+
+    assert world.run(interactive=False) == OK
+
+    assert not any("usermod" in c for c in world.system.commands)
+    assert "already in place" in world.output()
+
+
+def test_the_self_test_runs_with_the_service_stopped_and_shows_each_check(world: World) -> None:
+    install_free(world)
+    assert world.run(interactive=False) == OK  # the service is up from the first run
+
+    assert world.system.selftest_while_active == [False, False]
+    assert "  ✔ Startup: 1.20 s (budget 5 s)" in world.output()
+    assert "✔ Self-test" in world.output() and "Self-test: 7/7 ✔" in world.output()
+
+
+def test_a_failed_self_test_names_the_checks_and_starts_nothing(world: World) -> None:
+    world.system.selftest = pokedex_setup.Completed(
+        1, "✔ Startup: 1.20 s\n✘ Camera: RuntimeError: no camera\nSelf-test: 6/7 ✔\n", ""
+    )
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+
+    assert world.run(**NON_INTERACTIVE_FREE) == FAILED
+
+    assert "✘ Self-test" in world.output() and "✘ Camera: see the lines above" in world.output()
+    assert not world.system.active
+    assert world.output().splitlines()[-1].startswith("Setup stopped in phase Self-test.")
+
+
+def test_a_service_that_dies_at_once_fails_the_start_phase(world: World) -> None:
+    world.system.crash_on_start = True
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+
+    assert world.run(**NON_INTERACTIVE_FREE) == FAILED
+
+    assert "pokedex.service is failed after starting: see why with journalctl" in world.output()
+    assert pokedex_setup.START_SETTLE_S in world.clock.slept
+
+
+def test_the_end_shows_times_with_downloads_apart_then_credits_then_the_invitation(
+    world: World,
+) -> None:
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+    bootstrap = (("Prerequisites", 3.0), ("Packages", 60.0), ("Python", 120.0))
+
+    assert world.run(bootstrap=bootstrap, **NON_INTERACTIVE_FREE) == OK
+
+    out = world.output()
+    summary = out.split("Setup summary")[1].split("Voice credits")[0]
+    rows = {line.split()[1]: line for line in summary.strip().splitlines()}
+    for name in ("Packages", "Python", "Voices", "Prefetch"):
+        assert rows[name].endswith("download")
+    for name in ("Prerequisites", "Interfaces", "Service", "Self-test", "Start"):
+        assert not rows[name].endswith("download")
+    # Without downloads: Prerequisites 3 s + Start's 3 s settle; the other phases take no time.
+    assert re.search(r"Total +6\.0 s  without downloads", summary)
+    assert re.search(r"Downloads +3 min \d\d s  Packages, Python, Voices, Prefetch", summary)
+    for voice in VOICES:
+        assert f"  {voice.model}: {voice.credit}" in out
+    assert out.index("Setup summary") < out.index("Voice credits")
+    assert out.splitlines()[-1] == "Press the button and point at a Pokémon"
+    assert world.log().splitlines()[-1] == "Press the button and point at a Pokémon"
+
+
+# ── Uninstall ────────────────────────────────────────────────────────────────
+
+
+def test_uninstall_removes_exactly_the_listed_items_asking_before_the_data(world: World) -> None:
+    install_free(world)
+    clone_files = [world.paths.config, world.paths.example, world.paths.boot_config]
+    kept = [f.read_bytes() for f in clone_files]
+    world.system.commands.clear()
+    world.answers = ["yes"]
+
+    assert world.run(uninstall=True) == OK
+
+    assert world.prompts == ["Type yes to delete it: "]
+    for gone in (world.paths.service_file, world.paths.polkit_rule, world.paths.env_file):
+        assert not gone.exists()
+    assert not world.paths.env_file.parent.exists()
+    assert not world.data_dir.exists()
+    assert [f.read_bytes() for f in clone_files] == kept  # the clone and config.txt stay
+    assert world.system.changes() == [
+        ["sudo", "systemctl", "disable", "--now", "pokedex.service"],
+        ["sudo", "rm", "-f", str(world.paths.service_file)],
+        ["sudo", "systemctl", "daemon-reload"],
+        ["sudo", "rm", "-f", str(world.paths.polkit_rule)],
+    ]
+    assert {"gpio", "spi", "video", "audio"} <= world.system.groups
+    assert world.output().splitlines()[-1].startswith("Uninstalled. Left in place: apt packages")
+
+
+@pytest.mark.parametrize(("answers", "interactive"), [(["no"], True), ([], False)])
+def test_uninstall_keeps_the_data_directory_unless_told_yes(
+    world: World, answers: list[str], interactive: bool
+) -> None:
+    install_free(world)
+    world.answers = answers
+
+    assert world.run(uninstall=True, interactive=interactive) == OK
+
+    assert dex_module.is_complete(world.data_dir)
+    assert not world.paths.service_file.exists() and not world.paths.env_file.exists()
+    assert "kept" in world.output()
+
+
+def test_uninstall_on_a_device_without_an_install_changes_nothing(world: World) -> None:
+    assert world.run(uninstall=True, interactive=False) == OK
+
+    assert world.system.changes() == []
+    assert "· no pokedex.service installed" in world.output()
+    assert "· no polkit rule installed" in world.output()

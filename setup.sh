@@ -3,6 +3,7 @@
 #
 #   ./setup.sh [--accept-terms] [--preset free|paid] [--language en|fr|it]
 #              [--reconfigure] [--non-interactive]
+#   ./setup.sh --uninstall
 #
 # --accept-terms     accept the disclaimer and API terms without being asked
 # --preset           how Scans are recognised: free (Cloudflare) or paid (OpenAI)
@@ -11,11 +12,13 @@
 # --non-interactive  ask nothing: answers from the flags, credentials from the
 #                    environment (CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID,
 #                    or OPENAI_API_KEY)
+# --uninstall        remove the service, the polkit rule, the env file and,
+#                    if you agree, the data directory (Dex, Voices, cache)
 #
 # This bootstrap checks the prerequisites, installs the apt packages and the
 # Python venv, then hands off to `python -m pokedex setup`, which does the rest.
 # It uses sudo only for system steps. Rerunning it is safe: finished steps are
-# skipped.
+# skipped. After `git pull`, rerunning it is also the upgrade.
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -23,16 +26,32 @@ cd "$(dirname "$0")"
 MIN_FREE_KB=$((2 * 1024 * 1024)) # about 2 GB: packages, venv, Voices, Dex
 CHECK_URL=https://pypi.org/simple/
 # A compiler and Python headers: gpiod and spidev have no aarch64 wheels and
-# build during pip install. picamera2 comes only from apt; the Speaker runs aplay.
-APT_PACKAGES=(python3-venv python3-dev build-essential python3-picamera2 alsa-utils)
+# build during pip install. picamera2 comes only from apt; the Speaker runs aplay;
+# polkitd reads the rule that lets the service power off.
+APT_PACKAGES=(python3-venv python3-dev build-essential python3-picamera2 alsa-utils polkitd)
 VENV=.venv
 LOCK=requirements.lock
 LOCK_STAMP=$VENV/.requirements.lock.sha256 # the lock last installed into the venv
 
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
+
+# Uninstalling needs no prerequisites, packages or internet: only the venv.
+for arg in "$@"; do
+    if [[ $arg == --uninstall ]]; then
+        [[ $(id -u) -ne 0 ]] || {
+            echo "✘ Uninstall: run ./setup.sh --uninstall as your normal user, not as root" >&2
+            exit 1
+        }
+        [[ -x $VENV/bin/python ]] || {
+            echo "✘ Uninstall: no $VENV here, so setup never got far enough to install anything" >&2
+            exit 1
+        }
+        exec "$VENV/bin/python" -m pokedex setup --uninstall
+    fi
+done
 
 retry="./setup.sh${*:+ $*}"
 phase=""

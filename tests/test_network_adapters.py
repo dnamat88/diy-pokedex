@@ -13,11 +13,13 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from pokedex import config as config_module
+from pokedex.adapters.download import HttpDownloader
 from pokedex.adapters.pokeapi import HttpPokeAPI
 from pokedex.adapters.vision import HttpVision, vision_from_config
 from pokedex.config import RecognitionConfig, VisionPreset
@@ -330,3 +332,31 @@ def test_pokeapi_errors_are_oserrors(server: Server, answer: Answer) -> None:
 def test_pokeapi_without_a_server_is_an_oserror() -> None:
     with pytest.raises(OSError):
         HttpPokeAPI("http://127.0.0.1:9/").resource("pokemon/1")
+
+
+# ── Downloader (setup's Voices) ──────────────────────────────────────────────
+
+
+def test_the_downloader_streams_the_file_to_disk_and_reports_progress(
+    server: Server, tmp_path: Path
+) -> None:
+    data = bytes(range(256)) * 1000  # 256 kB, so it arrives in several chunks
+    server.answer = Answer(body=data)
+    progress: list[tuple[int, int]] = []
+
+    HttpDownloader().download(
+        f"{server.url}/voices/invented.onnx",
+        tmp_path / "v.onnx",
+        lambda d, t: progress.append((d, t)),
+    )
+
+    assert (tmp_path / "v.onnx").read_bytes() == data
+    assert len(progress) > 1 and progress[-1] == (len(data), len(data))
+    assert server.requests[0]["path"] == "/voices/invented.onnx"
+    assert server.requests[0]["headers"]["User-Agent"] == "diy-pokedex"
+
+
+def test_a_missing_file_is_an_os_error(server: Server, tmp_path: Path) -> None:
+    server.answer = Answer(status=404, body=b"Not Found")
+    with pytest.raises(OSError):
+        HttpDownloader().download(f"{server.url}/gone.onnx", tmp_path / "gone.onnx", None)
