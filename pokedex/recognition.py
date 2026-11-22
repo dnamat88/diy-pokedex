@@ -1,0 +1,102 @@
+"""Recognition: which Species (and Form) is the Subject in a Frame?
+
+``recognise(frame) -> Match | NoMatch`` sends the Frame and a prompt asking
+for structured JSON (English Species name, Form label, Confidence) through the
+Vision port, validates the reply and resolves the Species by name in the Dex.
+The model's Dex number, if it sends one, is never trusted: the Dex number
+always comes from the Dex. A reply that cannot be understood raises
+``ScanFailure``.
+"""
+
+import json
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from pokedex.dex import Dex
+from pokedex.ports import Vision
+
+PROMPT = """\
+Look at the most prominent subject in this picture. It may be a toy, a trading \
+card, a drawing or a picture on a screen.
+
+If it shows a Pokémon, name its species in English. If it is not a Pokémon \
+(for example a real animal or a look-alike), say so with null.
+
+Reply with JSON only, no other text, in exactly this shape:
+{"species": "<English species name, or null>", \
+"form": "<form label such as alolan, galarian, mega or gigantamax, or null for the default form>", \
+"confidence": <how sure you are, from 0 to 1>}
+"""
+
+_DEFAULT_FORM_LABELS = {"", "default", "normal"}
+
+
+@dataclass(frozen=True)
+class Match:
+    dex_number: int  # from the Dex, never from the model
+    form: str | None  # a Form label, or None for the Default Form
+    confidence: float
+
+
+@dataclass(frozen=True)
+class NoMatch:
+    pass
+
+
+class Cause(StrEnum):
+    """Why a Scan could not complete."""
+
+    NETWORK = "network"
+    QUOTA = "quota"
+    KEY = "key"
+    CAMERA = "camera"
+    UNKNOWN = "unknown"
+
+
+class ScanFailure(Exception):
+    def __init__(self, cause: Cause, detail: str = "") -> None:
+        super().__init__(f"{cause}: {detail}" if detail else str(cause))
+        self.cause = cause
+
+
+def recognise(frame: bytes, *, vision: Vision, dex: Dex) -> Match | NoMatch:
+    reply = _parse(vision.ask(frame, PROMPT))
+    species = reply.get("species")
+    form = reply.get("form")
+    confidence = reply.get("confidence")
+    if species is not None and not isinstance(species, str):
+        raise ScanFailure(Cause.UNKNOWN, "species is not text")
+    if form is not None and not isinstance(form, str):
+        raise ScanFailure(Cause.UNKNOWN, "form is not text")
+    if isinstance(confidence, bool) or not isinstance(confidence, int | float):
+        raise ScanFailure(Cause.UNKNOWN, "confidence is not a number")
+    if not 0 <= confidence <= 1:
+        raise ScanFailure(Cause.UNKNOWN, "confidence is not between 0 and 1")
+    if not species or not species.strip():
+        return NoMatch()
+    dex_number = dex.find(species)
+    if dex_number is None:
+        return NoMatch()
+    return Match(dex_number=dex_number, form=_form(form), confidence=float(confidence))
+
+
+def _parse(text: str) -> dict[str, Any]:
+    """The JSON object in a reply, tolerating a Markdown code fence around it."""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end < start:
+        raise ScanFailure(Cause.UNKNOWN, "reply has no JSON object")
+    try:
+        reply = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as e:
+        raise ScanFailure(Cause.UNKNOWN, "reply is not valid JSON") from e
+    if not isinstance(reply, dict):
+        raise ScanFailure(Cause.UNKNOWN, "reply is not a JSON object")
+    return reply
+
+
+def _form(label: str | None) -> str | None:
+    if label is None:
+        return None
+    label = label.strip().casefold()
+    return None if label in _DEFAULT_FORM_LABELS else label

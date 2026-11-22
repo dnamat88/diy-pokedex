@@ -6,6 +6,8 @@ from PIL import Image, ImageChops
 
 from pokedex import config as config_module
 from pokedex.config import Config
+from pokedex.dex import Dex
+from tests.dex_fixtures import seed_dex
 from tests.fakes import FakePorts
 
 ROOT = Path(__file__).parent.parent
@@ -56,3 +58,9 @@ def config() -> Config:
 @pytest.fixture
 def fakes() -> FakePorts:
     return FakePorts()
+
+
+@pytest.fixture
+def dex(tmp_path: Path) -> Dex:
+    """A Dex seeded with invented fixtures, in a throwaway data directory."""
+    return seed_dex(tmp_path / "data")

@@ -15,12 +15,37 @@ from pokedex.ports import AudioChunk, ButtonEdge, Ports
 WAIT_S = 5.0  # generous: only reached when a test is about to fail
 
 
+class Gate:
+    """Lets a test pause a fake in the middle of a call. Open unless the test closes it."""
+
+    def __init__(self) -> None:
+        self.reached = threading.Event()  # a call has arrived at the gate
+        self._open = threading.Event()
+        self._open.set()
+
+    def close(self) -> None:
+        self._open.clear()
+
+    def open(self) -> None:
+        self._open.set()
+
+    def pass_through(self) -> None:
+        self.reached.set()
+        if not self._open.wait(WAIT_S):
+            raise AssertionError("gate never opened")
+
+
 class FakeCamera:
-    """Starting blocks until the test calls ``report_ready()``, like a camera warming up."""
+    """Starting blocks until the test calls ``report_ready()``, like a camera warming up.
+
+    Close ``capturing`` to keep a Capture in progress.
+    """
 
     def __init__(self) -> None:
         self.starting = threading.Event()
         self._ready = threading.Event()
+        self.capturing = Gate()
+        self.captures = 0
 
     def report_ready(self) -> None:
         self._ready.set()
@@ -30,6 +55,8 @@ class FakeCamera:
         self._ready.wait()
 
     def capture(self) -> bytes:
+        self.captures += 1
+        self.capturing.pass_through()
         buffer = io.BytesIO()
         Image.new("RGB", (64, 48), "#4a7bd0").save(buffer, format="JPEG")
         return buffer.getvalue()
@@ -94,14 +121,19 @@ class FakeSynth:
 
 
 class FakeVision:
-    """Replies with whatever the test scripted, in order."""
+    """Replies with whatever the test scripted, in order.
+
+    Close ``thinking`` to keep a Recognition in progress.
+    """
 
     def __init__(self) -> None:
         self.replies: list[str | Exception] = []
-        self.asked: list[str] = []
+        self.asked: list[tuple[bytes, str]] = []
+        self.thinking = Gate()
 
     def ask(self, jpeg: bytes, prompt: str) -> str:
-        self.asked.append(prompt)
+        self.asked.append((jpeg, prompt))
+        self.thinking.pass_through()
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -132,6 +164,8 @@ class FakeClock:
     def __init__(self, start: float = 1000.0) -> None:
         self._now = start
         self._moved = threading.Condition()
+        self._wake_at: list[float] = []  # one entry per thread asleep
+        self._sleeps = 0  # how many times a thread has gone to sleep
 
     def now(self) -> float:
         with self._moved:
@@ -140,12 +174,22 @@ class FakeClock:
     def sleep(self, seconds: float) -> None:
         with self._moved:
             until = self._now + seconds
+            self._wake_at.append(until)
+            self._sleeps += 1
+            self._moved.notify_all()
             self._moved.wait_for(lambda: self._now >= until)
+            self._wake_at.remove(until)
 
     def advance(self, seconds: float) -> None:
+        """Move time on. If that wakes a sleeping thread (the ticker), wait until it sleeps
+        again, so whatever it does on waking (posting a Tick) has happened on return."""
         with self._moved:
+            sleeps = self._sleeps
             self._now += seconds
+            wakes = any(until <= self._now for until in self._wake_at)
             self._moved.notify_all()
+            if wakes and not self._moved.wait_for(lambda: self._sleeps > sleeps, timeout=WAIT_S):
+                raise AssertionError("the woken thread never went back to sleep")
 
 
 class FakePower:
