@@ -1,0 +1,78 @@
+import ast
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from pokedex import config
+from pokedex.config import ConfigError
+from pokedex.language import Language
+
+ROOT = Path(__file__).parent.parent
+EXAMPLE = ROOT / "config.example.toml"
+
+
+def example() -> dict:
+    with EXAMPLE.open("rb") as f:
+        return tomllib.load(f)
+
+
+def test_the_example_config_loads() -> None:
+    loaded = config.load(EXAMPLE)
+    assert loaded.language.boot is Language.EN
+    assert loaded.language.voices[Language.FR].speaker == "pierre"
+    assert loaded.language.voices[Language.EN].speaker is None
+    assert loaded.gestures.hold_s == 1.0
+    assert loaded.paths.data_dir == Path.home() / ".local/share/pokedex"
+
+
+def test_a_missing_file_says_to_copy_the_example(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="config.example.toml"):
+        config.load(tmp_path / "config.toml")
+
+
+def test_an_unknown_setting_is_rejected() -> None:
+    raw = example()
+    raw["gestures"]["hold_seconds"] = 1.0  # a typo of hold_s
+    with pytest.raises(ConfigError, match="gestures.hold_seconds"):
+        config.parse(raw)
+
+
+def test_a_missing_setting_is_rejected() -> None:
+    raw = example()
+    del raw["display"]["rotation"]
+    with pytest.raises(ConfigError, match="display.rotation: missing"):
+        config.parse(raw)
+
+
+def test_an_unsupported_boot_language_is_rejected() -> None:
+    raw = example()
+    raw["language"]["boot"] = "de"
+    with pytest.raises(ConfigError, match="language.boot"):
+        config.parse(raw)
+
+
+def test_the_preset_must_be_one_of_the_presets() -> None:
+    raw = example()
+    raw["recognition"]["preset"] = "other"
+    with pytest.raises(ConfigError, match="recognition.preset"):
+        config.parse(raw)
+
+
+def test_only_the_config_module_reads_configuration() -> None:
+    readers = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "pokedex").rglob("*.py")
+        if "tomllib" in _imported_modules(path)
+    }
+    assert readers == {"pokedex/config.py"}
+
+
+def _imported_modules(path: Path) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.add(node.module)
+    return names

@@ -1,0 +1,59 @@
+# diy-pokedex configuration.
+#
+# setup.sh copies this file to config.toml (untracked) and fills in your
+# answers. Edit config.toml, never this file. Secrets (API key, Cloudflare
+# token, Account ID) never go here: setup.sh stores them in a separate env file.
+
+[language]
+boot = "en"  # Active Language at boot: en | fr | it
+
+[language.voices.en]
+model = "en_US-joe-medium"
+
+[language.voices.fr]
+model = "fr_FR-upmc-medium"
+speaker = "pierre"
+
+[language.voices.it]
+model = "it_IT-riccardo-x_low"
+
+[gestures]
+# Starting values, to be tuned on the device.
+hold_s = 1.0       # released before this: Press; after: Hold
+long_hold_s = 4.0  # still down at this point: Long hold (Shutdown)
+
+[recognition]
+preset = "free"  # free | paid; setup.sh asks
+confidence_threshold = 0.6  # below this a Match is an Uncertain match
+
+[recognition.presets.free]  # Cloudflare Workers AI
+base_url = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+model = "@cf/google/gemma-4-26b-a4b-it"
+api_key_env = "CLOUDFLARE_API_TOKEN"
+account_id_env = "CLOUDFLARE_ACCOUNT_ID"
+
+[recognition.presets.paid]  # OpenAI
+base_url = "https://api.openai.com/v1"
+model = "gpt-5-mini"
+api_key_env = "OPENAI_API_KEY"
+
+[paths]
+data_dir = "~/.local/share/pokedex"  # Dex, Reading cache, setup.log
+
+[reading]
+cache_cap_mb = 500
+
+[button]
+gpio_pin = 17  # BCM numbering; match your wiring
+
+[display]
+width = 240
+height = 240
+rotation = 0  # degrees: 0 | 90 | 180 | 270
+
+[audio]
+device = "default"  # ALSA device name
+
+[timing]
+tick_s = 0.05            # how often the runtime posts Tick(now)
+message_timeout_s = 10.0  # No match and Scan failure return to Idle after this

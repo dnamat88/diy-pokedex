@@ -1,0 +1,35 @@
+"""Runs the real app against the fakes, as the device would run it."""
+
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+
+from pokedex.app import App
+from pokedex.config import Config
+from pokedex.language import Language
+from tests.fakes import WAIT_S, FakePorts
+
+
+@contextmanager
+def running(config: Config, fakes: FakePorts, *, boot: Language = Language.EN) -> Iterator[App]:
+    """Run the app's main loop in a thread, the way ``run`` does on the device."""
+    config = replace(config, language=replace(config.language, boot=boot))
+    app = App(config, fakes.ports())
+    errors: list[BaseException] = []
+
+    def main() -> None:
+        try:
+            app.run()
+        except BaseException as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=main, name="main", daemon=True)
+    thread.start()
+    try:
+        yield app
+    finally:
+        app.stop()
+        thread.join(WAIT_S)
+        if errors:
+            raise errors[0]

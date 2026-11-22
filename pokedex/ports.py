@@ -1,0 +1,120 @@
+"""The nine ports: everything the app needs from hardware, the network and time.
+
+Each port is a ``typing.Protocol``. Real adapters live in ``pokedex.adapters``
+and are thin, with no logic, because CI cannot test them. Tests use fakes from
+``tests/fakes.py``. Nothing outside the adapters may import a Pi-only or heavy
+library (ruff enforces this).
+"""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from PIL.Image import Image
+
+
+@dataclass(frozen=True)
+class ButtonEdge:
+    """The button went down (``pressed``) or up, at Clock time ``at``."""
+
+    pressed: bool
+    at: float
+
+
+@dataclass(frozen=True)
+class AudioChunk:
+    """Mono 16-bit PCM audio, typically one sentence of a Reading."""
+
+    pcm: bytes
+    sample_rate: int
+
+
+class Camera(Protocol):
+    def start(self) -> None:
+        """Get the camera ready for Captures. Blocks; called from a worker thread."""
+        ...
+
+    def capture(self) -> bytes:
+        """Take one Frame and return it as JPEG bytes."""
+        ...
+
+
+class Display(Protocol):
+    def show(self, image: Image) -> None:
+        """Put a full-screen image on the display."""
+        ...
+
+
+class Button(Protocol):
+    def listen(self, on_edge: Callable[[ButtonEdge], None]) -> None:
+        """Call ``on_edge`` for every raw edge, from any thread, until the app exits."""
+        ...
+
+
+class Speaker(Protocol):
+    def play(self, chunk: AudioChunk) -> None:
+        """Play a chunk; blocks until it has played or ``stop()`` is called."""
+        ...
+
+    def stop(self) -> None:
+        """Stop playback at once."""
+        ...
+
+
+class Synth(Protocol):
+    def load(self, model: str, speaker: str | None) -> None:
+        """Load a Voice, replacing the one in memory. Blocks."""
+        ...
+
+    def synthesize(self, text: str) -> Iterator[AudioChunk]:
+        """Yield one audio chunk per sentence of ``text``."""
+        ...
+
+
+class Vision(Protocol):
+    def ask(self, jpeg: bytes, prompt: str) -> str:
+        """Send a Frame and a prompt to the vision model; return its raw reply text."""
+        ...
+
+
+class PokeAPI(Protocol):
+    def species(self, dex_number: int) -> dict[str, Any]:
+        """The ``pokemon-species`` resource for a Dex number."""
+        ...
+
+    def form(self, name: str) -> dict[str, Any]:
+        """The ``pokemon`` resource for a Form."""
+        ...
+
+    def artwork(self, url: str) -> bytes:
+        """The image file at an Artwork URL."""
+        ...
+
+
+class Clock(Protocol):
+    def now(self) -> float:
+        """Monotonic seconds. Only the runtime reads the Clock; pure modules get Tick(now)."""
+        ...
+
+    def sleep(self, seconds: float) -> None:
+        """Block the calling thread for ``seconds`` of Clock time."""
+        ...
+
+
+class Power(Protocol):
+    def poweroff(self) -> None:
+        """Shut the device down."""
+        ...
+
+
+@dataclass(frozen=True)
+class Ports:
+    camera: Camera
+    display: Display
+    button: Button
+    speaker: Speaker
+    synth: Synth
+    vision: Vision
+    pokeapi: PokeAPI
+    clock: Clock
+    power: Power
