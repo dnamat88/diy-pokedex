@@ -83,6 +83,7 @@ class TimingConfig:
     tick_s: float
     message_timeout_s: float
     toast_s: float
+    turning_off_s: float
 
 
 @dataclass(frozen=True)

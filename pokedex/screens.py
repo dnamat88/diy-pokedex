@@ -7,7 +7,7 @@ basic layout engine (no system libraries).
 Every screen has a top bar (Dex number when a Card is shown, Active Language
 chip on the right) and an optional footer hint. An Overlay can sit on top of
 any screen: the Hold overlay while the button is held, or the toast after a
-Language change.
+Language change. Shutdown has two screens of its own: "Turning off…", then black.
 """
 
 import io
@@ -38,6 +38,7 @@ PANEL = "#161b22"
 GREEN = "#2ea043"
 AMBER = "#d29922"
 RED = "#f85149"
+OFF = "#000000"
 
 ARTWORK = 120  # the Card's Artwork fits in a square this size
 
@@ -113,15 +114,27 @@ class ScanFailureMessage:
     cause: Cause
 
 
+@dataclass(frozen=True)
+class ShuttingDown:
+    """Shutdown has started: "Turning off…"."""
+
+
+@dataclass(frozen=True)
+class Off:
+    """The last screen before the power goes: all black."""
+
+
 type Message = NoMatchMessage | ScanFailureMessage
-type ScreenState = StartingUp | Idle | ScanInProgress | Card | Message
+type ScreenState = StartingUp | Idle | ScanInProgress | Card | Message | ShuttingDown | Off
 
 
 @dataclass(frozen=True)
 class HoldOverlay:
-    """The button is held past the Press threshold: "Release for <next Language>"."""
+    """The button is held past the Press threshold: "Release for <next Language>",
+    and a red bar filling up towards Shutdown, ``percent`` full."""
 
     next_language: Language
+    percent: int = 0
 
 
 @dataclass(frozen=True)
@@ -227,14 +240,23 @@ def render(state: ScreenState, language: Language, overlay: Overlay | None = Non
                 ],
             )
             _footer(draw, text.press_to_try_again)
+        case ShuttingDown():
+            _top_bar(draw, language)
+            _body(draw, [_text(text.turning_off, _font(20, bold=True), INK)])
+        case Off():
+            draw.rectangle([(0, 0), (SIZE, SIZE)], fill=OFF)
     match overlay:
-        case HoldOverlay(next_language):
+        case HoldOverlay(next_language, percent):
             _panel(
                 draw,
                 [
                     _text(text.release_for, _font(15), DIM),
                     _gap(4),
                     _text(STRINGS[next_language].language_name, _font(24, bold=True), INK),
+                    _gap(16),
+                    _bar(percent, RED),
+                    _gap(8),
+                    _text(text.keep_holding, _font(13), DIM),
                 ],
             )
         case LanguageToast():
@@ -384,6 +406,26 @@ def _dots(colour: str) -> _Block:
             draw.ellipse([(cx - radius, cy - radius), (cx + radius, cy + radius)], fill=colour)
 
     return _Block(2 * radius + 1, draw_dots)
+
+
+def _bar(percent: int, colour: str) -> _Block:
+    """A horizontal bar, ``percent`` full from the left, on a dim track."""
+    width, height = 160, 8
+
+    def draw_bar(draw: ImageDraw.ImageDraw, y: int) -> None:
+        left = (SIZE - width) // 2
+        draw.rounded_rectangle(
+            [(left, y), (left + width, y + height)], radius=height // 2, fill=CHIP
+        )
+        filled = round(width * max(0, min(percent, 100)) / 100)
+        if filled > 0:
+            draw.rounded_rectangle(
+                [(left, y), (left + max(filled, height), y + height)],
+                radius=height // 2,
+                fill=colour,
+            )
+
+    return _Block(height + 1, draw_bar)
 
 
 def _badges(types: tuple[EntryType, ...]) -> _Block:

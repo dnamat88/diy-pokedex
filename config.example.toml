@@ -58,3 +58,4 @@ device = "default"  # ALSA device name
 tick_s = 0.05            # how often the runtime posts Tick(now)
 message_timeout_s = 10.0  # No match and Scan failure return to Idle after this
 toast_s = 1.5             # how long the new Language's name shows after a Hold
+turning_off_s = 1.0       # how long "Turning off…" shows before the screen goes black
