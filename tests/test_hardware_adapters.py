@@ -60,12 +60,14 @@ def test_a_smaller_panel_shows_the_centre_of_the_screen() -> None:
 
 class FakePanel:
     made: list["FakePanel"] = []
+    events: list[str] = []  # shared with FakeLines: the order things happen in
 
     def __init__(self, **settings: Any) -> None:
         self.settings = settings
         self.backlight: bool | None = None
         self.images: list[Image.Image] = []
         FakePanel.made.append(self)
+        FakePanel.events.append("panel init")
 
     def set_backlight(self, on: bool) -> None:
         self.backlight = on
@@ -74,10 +76,34 @@ class FakePanel:
         self.images.append(image)
 
 
+class FakeLines:
+    """A gpiod line request: records each value the reset pin is driven to."""
+
+    def __init__(self, pin: int, settings: dict[str, Any]) -> None:
+        self.pin = pin
+        FakePanel.events.append(f"rst {settings['output_value']}")
+
+    def set_value(self, offset: int, value: str) -> None:
+        assert offset == self.pin
+        FakePanel.events.append(f"rst {value}")
+
+
 @pytest.fixture
 def fake_st7789(monkeypatch: pytest.MonkeyPatch) -> type[FakePanel]:
     FakePanel.made = []
+    FakePanel.events = []
     monkeypatch.setitem(sys.modules, "st7789", types.SimpleNamespace(ST7789=FakePanel))
+    line = types.SimpleNamespace(
+        Direction=types.SimpleNamespace(OUTPUT="output"),
+        Value=types.SimpleNamespace(ACTIVE="high", INACTIVE="low"),
+    )
+    monkeypatch.setitem(sys.modules, "gpiod", types.SimpleNamespace(LineSettings=dict, line=line))
+    monkeypatch.setitem(sys.modules, "gpiod.line", line)
+    monkeypatch.setitem(
+        sys.modules,
+        "gpiodevice",
+        types.SimpleNamespace(get_pin=lambda pin, label, s: (FakeLines(pin, s), pin)),
+    )
     return FakePanel
 
 
@@ -93,7 +119,7 @@ def test_the_display_opens_the_panel_with_the_configured_wiring(
         "port": d.spi_port,
         "cs": d.spi_cs,
         "dc": d.dc_pin,
-        "rst": d.reset_pin,
+        "rst": None,  # the adapter owns the reset pin
         "backlight": d.backlight_pin,
         "width": d.width,
         "height": d.height,
@@ -102,6 +128,15 @@ def test_the_display_opens_the_panel_with_the_configured_wiring(
         "spi_speed_hz": d.spi_speed_hz,
     }
     assert panel.backlight is True
+
+
+def test_the_panel_is_brought_out_of_reset_before_the_driver_sets_it_up(
+    config: Config, fake_st7789: type[FakePanel]
+) -> None:
+    # Found on the device: the driver claims RST low and never raises it, so the
+    # panel ignores its setup and shows only the backlight.
+    St7789Display(config.display).show(screen())
+    assert fake_st7789.events == ["rst low", "rst high", "panel init"]
 
 
 def test_the_display_shows_each_screen_fitted_to_the_panel_and_opens_it_once(
