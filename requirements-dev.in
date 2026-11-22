@@ -1,0 +1,4 @@
+# Development and CI dependencies.
+-r requirements.in
+pytest
+ruff

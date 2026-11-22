@@ -11,3 +11,22 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Development
+
+Python 3.13 in a venv, installed only from the hash-pinned lockfile:
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements-dev.lock
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+.venv/bin/pytest
+.venv/bin/pytest --update-goldens   # only when a screen changes on purpose; review the PNGs
+```
+
+To change a dependency, edit `requirements.in` / `requirements-dev.in` and regenerate the locks with `uv pip compile <in> --universal --python-version 3.13 --generate-hashes -o <lock>`.
+
+- Device logic is the pure `step(state, event) -> (state, effects)` in `pokedex/device.py`; the runtime (`pokedex/app.py`) carries out effects.
+- Hardware, network and time go through the nine ports in `pokedex/ports.py`; fakes are in `tests/fakes.py`. Real adapters live in `pokedex/adapters/` and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
+- Only `pokedex/config.py` reads `config.toml`; pass `Config` parts in.
+- Tests and fixtures never contain Nintendo/TPC content: invented text and code-generated images only.

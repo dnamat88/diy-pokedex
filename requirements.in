@@ -1,0 +1,2 @@
+# Runtime dependencies. Exact pins; the hashed lock is requirements.lock.
+pillow==12.1.1

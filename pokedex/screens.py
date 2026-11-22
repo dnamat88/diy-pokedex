@@ -1,0 +1,156 @@
+"""Screens: draws one screen state as a 240×240 image.
+
+Pure: same input, same pixels. Rendering is deterministic because the font is
+committed (``pokedex/fonts``, OFL), Pillow is pinned, and text uses Pillow's
+basic layout engine (no system libraries).
+
+Every screen has a top bar (Dex number when a Card is shown, Active Language
+chip on the right) and an optional footer hint.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from pokedex.language import Language
+from pokedex.strings import PROJECT_NAME, STRINGS
+
+SIZE = 240
+TOP_BAR = 24
+FOOTER = 26
+MARGIN = 10
+
+BACKGROUND = "#0d1117"
+INK = "#e6edf3"
+DIM = "#8b949e"
+RULE = "#21262d"
+CHIP = "#30363d"
+GREEN = "#2ea043"
+
+_FONTS = Path(__file__).parent / "fonts"
+
+
+class Screen(StrEnum):
+    STARTING_UP = "starting_up"
+    IDLE = "idle"
+
+
+@dataclass(frozen=True)
+class ScreenState:
+    screen: Screen
+
+
+def render(state: ScreenState, language: Language) -> Image.Image:
+    text = STRINGS[language]
+    image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
+    draw = ImageDraw.Draw(image)
+    _top_bar(draw, language)
+    match state.screen:
+        case Screen.STARTING_UP:
+            _body(
+                draw,
+                [
+                    _text(PROJECT_NAME, _font(22, bold=True), INK),
+                    _gap(10),
+                    _text(text.starting, _font(18), INK),
+                    _gap(14),
+                    _text(text.recognition_online, _font(14), DIM),
+                ],
+            )
+        case Screen.IDLE:
+            _body(
+                draw,
+                [
+                    _reticle(GREEN),
+                    _gap(16),
+                    _text(text.point_at, _font(20, bold=True), INK),
+                ],
+            )
+            _footer(draw, text.press_to_scan)
+    return image
+
+
+# ---- frame ----
+
+
+def _top_bar(draw: ImageDraw.ImageDraw, language: Language) -> None:
+    font = _font(13)
+    draw.line([(0, TOP_BAR - 1), (SIZE, TOP_BAR - 1)], fill=RULE)
+    draw.text((8, TOP_BAR // 2), "DEX", font=font, fill=DIM, anchor="lm")
+    label = language.upper()
+    width = draw.textlength(label, font=font)
+    right = SIZE - 6
+    draw.rounded_rectangle([(right - width - 10, 4), (right, TOP_BAR - 5)], radius=3, outline=CHIP)
+    draw.text((right - 5, TOP_BAR // 2), label, font=font, fill=INK, anchor="rm")
+
+
+def _footer(draw: ImageDraw.ImageDraw, hint: str) -> None:
+    top = SIZE - FOOTER
+    draw.line([(0, top), (SIZE, top)], fill=RULE)
+    draw.text((SIZE // 2, top + FOOTER // 2), hint, font=_font(14), fill=DIM, anchor="mm")
+
+
+# ---- body layout: a vertical stack of blocks, centred between bar and footer ----
+
+
+@dataclass(frozen=True)
+class _Block:
+    height: int
+    draw: Callable[[ImageDraw.ImageDraw, int], None]  # gets the block's top y
+
+
+def _body(draw: ImageDraw.ImageDraw, blocks: list[_Block]) -> None:
+    top, bottom = TOP_BAR, SIZE - FOOTER
+    y = top + (bottom - top - sum(b.height for b in blocks)) // 2
+    for block in blocks:
+        block.draw(draw, y)
+        y += block.height
+
+
+def _gap(height: int) -> _Block:
+    return _Block(height, lambda draw, y: None)
+
+
+def _text(text: str, font: ImageFont.FreeTypeFont, fill: str) -> _Block:
+    lines = _wrap(text, font, SIZE - 2 * MARGIN)
+    ascent, descent = font.getmetrics()
+    line_height = ascent + descent
+
+    def draw_lines(draw: ImageDraw.ImageDraw, y: int) -> None:
+        for i, line in enumerate(lines):
+            draw.text((SIZE // 2, y + i * line_height), line, font=font, fill=fill, anchor="ma")
+
+    return _Block(line_height * len(lines), draw_lines)
+
+
+def _reticle(colour: str) -> _Block:
+    radius, dot = 34, 4
+
+    def draw_reticle(draw: ImageDraw.ImageDraw, y: int) -> None:
+        cx, cy = SIZE // 2, y + radius
+        draw.ellipse(
+            [(cx - radius, cy - radius), (cx + radius, cy + radius)], outline=colour, width=3
+        )
+        draw.ellipse([(cx - dot, cy - dot), (cx + dot, cy + dot)], fill=colour)
+
+    return _Block(2 * radius + 1, draw_reticle)
+
+
+def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
+    lines: list[str] = []
+    for word in text.split():
+        if lines and font.getlength(f"{lines[-1]} {word}") <= width:
+            lines[-1] = f"{lines[-1]} {word}"
+        else:
+            lines.append(word)
+    return lines
+
+
+@cache
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    name = "NotoSans-Bold.ttf" if bold else "NotoSans-Regular.ttf"
+    return ImageFont.truetype(_FONTS / name, size, layout_engine=ImageFont.Layout.BASIC)

@@ -1,0 +1,56 @@
+[project]
+name = "diy-pokedex"
+version = "0.0.0"
+description = "A handheld, voice-reading Pokédex you can build with a Raspberry Pi."
+license = "MIT"
+requires-python = ">=3.13,<3.14"
+# Dependencies are installed from the hash-pinned lockfiles, not from here:
+#   pip install --require-hashes -r requirements.lock       (device)
+#   pip install --require-hashes -r requirements-dev.lock   (PC, CI)
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "TID"]
+
+# Pi-only and heavy libraries. Two rules together keep startup fast and the
+# core testable on a PC:
+#   TID253: never imported at module level, anywhere (only inside functions);
+#   TID251: imported only inside the adapters package.
+[tool.ruff.lint.flake8-tidy-imports]
+banned-module-level-imports = [
+    "gpiod",
+    "gpiozero",
+    "libcamera",
+    "lgpio",
+    "numpy",
+    "onnxruntime",
+    "picamera2",
+    "piper",
+    "RPi",
+    "spidev",
+    "st7789",
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"gpiod".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"gpiozero".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"libcamera".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"lgpio".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"numpy".msg = "Heavy: import it lazily inside an adapter in pokedex/adapters/."
+"onnxruntime".msg = "Heavy: import it lazily inside an adapter in pokedex/adapters/."
+"picamera2".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"piper".msg = "Heavy: import it lazily inside an adapter in pokedex/adapters/."
+"RPi".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"spidev".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+"st7789".msg = "Pi-only: import it lazily inside an adapter in pokedex/adapters/."
+
+[tool.ruff.lint.per-file-ignores]
+"pokedex/adapters/**" = ["TID251"]
