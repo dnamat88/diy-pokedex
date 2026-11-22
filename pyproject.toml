@@ -10,7 +10,9 @@ requires-python = ">=3.13,<3.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+# Live contract tests call real services: never in CI, opt in with `pytest -m live`.
+addopts = '-ra --strict-markers -m "not live"'
+markers = ["live: calls a real service (Vision, PokeAPI); opt in with -m live"]
 pythonpath = ["."]
 
 [tool.ruff]

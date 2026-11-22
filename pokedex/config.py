@@ -7,7 +7,7 @@ the env file that systemd loads.
 """
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import MISSING, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,10 @@ class VisionPreset:
     base_url: str
     model: str
     api_key_env: str
-    account_id_env: str | None = None
+    account_id_env: str | None = None  # set when ``base_url`` has an ``{account_id}``
+    # Send "chat_template_kwargs": {"enable_thinking": false}. Workers AI needs it:
+    # without it the reply comes back empty within the token limit.
+    disable_thinking: bool = False
 
 
 @dataclass(frozen=True)
@@ -164,14 +167,19 @@ def _language(code: str) -> Language:
 
 
 def _flat[T](cls: type[T], t: "_Table") -> T:
-    """Build a dataclass whose fields are all str / int / float (or optional str)."""
+    """Build a dataclass whose fields are all str / int / float / bool.
+
+    A field with a default (None for an optional str) may be left out.
+    """
     values: dict[str, Any] = {}
     for name, field in cls.__dataclass_fields__.items():  # type: ignore[attr-defined]
-        optional = field.default is None
+        optional = field.default is not MISSING
         if optional and name not in t.keys():
             continue
         kind = field.type
-        if kind is int:
+        if kind is bool:
+            values[name] = t.bool(name)
+        elif kind is int:
             values[name] = t.int(name)
         elif kind is float:
             values[name] = t.float(name)
@@ -209,6 +217,12 @@ class _Table:
         value = self._get(key)
         if not isinstance(value, str):
             raise ConfigError(f"{self._where}{key}: expected text")
+        return value
+
+    def bool(self, key: str) -> bool:
+        value = self._get(key)
+        if not isinstance(value, bool):
+            raise ConfigError(f"{self._where}{key}: expected true or false")
         return value
 
     def int(self, key: str) -> int:

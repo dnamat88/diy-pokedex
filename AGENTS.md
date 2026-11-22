@@ -30,6 +30,7 @@ python3.13 -m venv .venv
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/pytest
 .venv/bin/pytest --update-goldens   # only when a screen changes on purpose; review the PNGs
+.venv/bin/pytest -m live            # opt-in: real Vision presets and PokeAPI; never in CI
 ```
 
 To change a dependency, edit `requirements.in` / `requirements-dev.in` and regenerate the locks with `uv pip compile <in> --universal --python-version 3.13 --generate-hashes -o <lock>`.
