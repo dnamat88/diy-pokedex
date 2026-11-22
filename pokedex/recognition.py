@@ -152,7 +152,8 @@ def _parse(text: str) -> dict[str, Any]:
 
 
 def _form(label: str | None) -> str | None:
+    """A Form label as the Dex stores it: lower case, words joined by single spaces."""
     if label is None:
         return None
-    label = label.strip().casefold()
+    label = " ".join(label.replace("-", " ").replace("_", " ").casefold().split())
     return None if label in _DEFAULT_FORM_LABELS else label

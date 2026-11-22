@@ -94,4 +94,5 @@ def seed_dex(data_dir: Path) -> Dex:
                 description=None,
                 artwork_png=frost_art,
             )
+        dex.mark_complete()
     return Dex(data_dir)

@@ -2,13 +2,15 @@
 
 Stored in the data directory, never in the repo: a stdlib SQLite file plus one
 pre-resized Artwork PNG per Species or Form. The file carries a schema
-version; a different version means a fresh Prefetch, never a migration.
+version; a different version means a fresh Prefetch, never a migration. It
+also records when Prefetch finished: a half-filled Dex is never opened.
 
 Reading (``Dex``) is safe from any thread: each call opens its own read-only
 connection. Writing (``DexWriter``) is for Prefetch and test fixtures.
 """
 
 import json
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -17,7 +19,7 @@ from pathlib import Path
 
 from pokedex.language import Language
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: the "complete" mark
 DEX_FILE = "dex.sqlite"
 ARTWORK_DIR = "artwork"
 DEFAULT_FORM = ""  # how the Default Form is stored
@@ -76,14 +78,14 @@ class Dex:
         self._path = data_dir / DEX_FILE
         if not self._path.exists():
             raise DexError(f"no Dex at {self._path}; run ./setup.sh to fill it")
-        with self._connect() as db:
-            row = db.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-        version = int(row[0]) if row else None
+        version = stored_version(data_dir)
         if version != SCHEMA_VERSION:
             raise DexError(
                 f"Dex schema version {version}, expected {SCHEMA_VERSION}; "
                 "run ./setup.sh to rebuild it"
             )
+        if not is_complete(data_dir):
+            raise DexError("the Dex is only partly filled; run ./setup.sh to finish it")
 
     def find(self, species_name: str) -> int | None:
         """The Dex number of the Species with this English name, or None."""
@@ -135,8 +137,46 @@ class Dex:
             yield db
 
 
+def _meta(data_dir: Path, key: str) -> str | None:
+    """A value from the Dex's ``meta`` table; None if the Dex or the value is missing."""
+    path = data_dir / DEX_FILE
+    if not path.exists():
+        return None
+    try:
+        with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+            row = db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    except sqlite3.DatabaseError:  # not a Dex at all, or damaged
+        return None
+    return row[0] if row else None
+
+
+def stored_version(data_dir: Path) -> int | None:
+    """The schema version of the Dex in ``data_dir``; None if there is no readable Dex."""
+    version = _meta(data_dir, "schema_version")
+    return int(version) if version is not None else None
+
+
+def is_complete(data_dir: Path) -> bool:
+    """Whether Prefetch finished filling the Dex in ``data_dir``."""
+    return _meta(data_dir, "complete") == "1"
+
+
+def discard(data_dir: Path) -> None:
+    """Delete the Dex and its Artwork, so the next Prefetch starts afresh.
+
+    Only the Dex goes: the Reading cache and anything else in ``data_dir`` stay.
+    """
+    (data_dir / DEX_FILE).unlink(missing_ok=True)
+    shutil.rmtree(data_dir / ARTWORK_DIR, ignore_errors=True)
+
+
 class DexWriter:
-    """Creates a Dex and adds Entries to it. Used by Prefetch and by test fixtures."""
+    """Creates a Dex and adds Entries to it. Used by Prefetch and by test fixtures.
+
+    Writes become permanent on ``commit()`` (and on ``close()``), all together or
+    not at all: Prefetch commits once per Species, so an interrupted Prefetch
+    never leaves half a Species behind.
+    """
 
     def __init__(self, data_dir: Path) -> None:
         self._dir = data_dir
@@ -186,6 +226,17 @@ class DexWriter:
             ),
         )
 
+    def species_numbers(self) -> set[int]:
+        """The Dex numbers of every Species committed so far."""
+        return {row[0] for row in self._db.execute("SELECT dex_number FROM species")}
+
+    def mark_complete(self) -> None:
+        """Record that every Species is in: from now on ``Dex`` will open this Dex."""
+        self._db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('complete', '1')")
+
+    def commit(self) -> None:
+        self._db.commit()
+
     def close(self) -> None:
         self._db.commit()
         self._db.close()
@@ -193,5 +244,7 @@ class DexWriter:
     def __enter__(self) -> "DexWriter":
         return self
 
-    def __exit__(self, *exc: object) -> None:
+    def __exit__(self, error_type: type[BaseException] | None, *rest: object) -> None:
+        if error_type is not None:
+            self._db.rollback()  # drop the half-written Species; committed ones stay
         self.close()
