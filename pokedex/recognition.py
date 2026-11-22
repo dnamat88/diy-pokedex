@@ -3,8 +3,10 @@
 ``recognise(frame) -> Match | NoMatch`` sends the Frame and a prompt asking
 for structured JSON (English Species name, Form label, Confidence) through the
 Vision port, validates the reply and resolves the Species by name in the Dex.
-The model's Dex number, if it sends one, is never trusted: the Dex number
-always comes from the Dex. A Species name the Dex cannot resolve is a No match.
+A regional prefix on the Species name is stripped and becomes the Form
+("Alolan Vulpix" → Species Vulpix, Form alolan). The model's Dex number, if
+it sends one, is never trusted: the Dex number always comes from the Dex. A
+Species name the Dex cannot resolve is a No match.
 
 A reply that cannot be understood raises ``ScanFailure(UNKNOWN)``; an error
 from the Vision port raises ``ScanFailure`` with the cause it points to
@@ -23,7 +25,8 @@ PROMPT = """\
 Look at the most prominent subject in this picture. It may be a toy, a trading \
 card, a drawing or a picture on a screen.
 
-If it shows a Pokémon, name its species in English. If it is not a Pokémon \
+If it shows a Pokémon, name its species in English, without any regional \
+prefix (put that in the form). If it is not a Pokémon \
 (for example a real animal or a look-alike), say so with null.
 
 Reply with JSON only, no other text, in exactly this shape:
@@ -33,6 +36,10 @@ Reply with JSON only, no other text, in exactly this shape:
 """
 
 _DEFAULT_FORM_LABELS = {"", "default", "normal"}
+
+# Words a model may put in front of a Species name to name a regional Form.
+# The Form label is the word itself, in lower case.
+REGIONAL_PREFIXES = frozenset({"alolan", "galarian", "hisuian", "paldean"})
 
 # HTTP statuses of a Vision error response, by the Scan failure cause they point to.
 _QUOTA_STATUSES = {402, 429}  # payment required; too many requests / daily allocation used up
@@ -82,10 +89,28 @@ def recognise(frame: bytes, *, vision: Vision, dex: Dex) -> Match | NoMatch:
         raise ScanFailure(Cause.UNKNOWN, "confidence is not between 0 and 1")
     if not species or not species.strip():
         return NoMatch()
+    form = _form(form)
     dex_number = dex.find(species)
     if dex_number is None:
+        species, form = strip_prefix(species, form)
+        dex_number = dex.find(species)
+    if dex_number is None:
         return NoMatch()
-    return Match(dex_number=dex_number, form=_form(form), confidence=float(confidence))
+    return Match(dex_number=dex_number, form=form, confidence=float(confidence))
+
+
+def strip_prefix(species: str, form: str | None) -> tuple[str, str | None]:
+    """Split a Form prefix off a Species name: ``("Alolan Vulpix", None) -> ("Vulpix", "alolan")``.
+
+    The prefix is a regional one, or the Form label the model gave
+    (``("Alolan Vulpix", "alolan")`` strips it too). A Form label the model gave
+    wins over the prefix. A name with no such prefix comes back unchanged.
+    """
+    first, _, rest = species.strip().partition(" ")
+    prefix = first.casefold()
+    if not rest.strip() or (prefix not in REGIONAL_PREFIXES and prefix != form):
+        return species, form
+    return rest.strip(), form or prefix
 
 
 def _ask(vision: Vision, frame: bytes) -> str:

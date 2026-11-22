@@ -25,6 +25,7 @@ class UiText:
     hold_still: str
     looking: str
     press_to_scan_again: str
+    form_unknown: str
     no_pokemon_found: str
     press_to_try_again: str
     failures: Mapping[Cause, FailureText]
@@ -42,6 +43,7 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Hold still…",
         looking="Looking…",
         press_to_scan_again="Press to scan again",
+        form_unknown="Form unknown",
         no_pokemon_found="No Pokémon found",
         press_to_try_again="Press to try again",
         failures={
@@ -61,6 +63,7 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Ne bouge pas…",
         looking="Recherche…",
         press_to_scan_again="Appuie pour rescanner",
+        form_unknown="Forme inconnue",
         no_pokemon_found="Aucun Pokémon trouvé",
         press_to_try_again="Appuie pour réessayer",
         failures={
@@ -80,6 +83,7 @@ STRINGS: dict[Language, UiText] = {
         hold_still="Fermo…",
         looking="Cerco…",
         press_to_scan_again="Premi per una nuova scansione",
+        form_unknown="Forma sconosciuta",
         no_pokemon_found="Nessun Pokémon trovato",
         press_to_try_again="Premi per riprovare",
         failures={

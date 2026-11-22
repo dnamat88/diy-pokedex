@@ -56,10 +56,14 @@ class Captured:
 
 @dataclass(frozen=True)
 class Recognised:
-    """The Scan ``scan_id`` finished: the Entry in every Language, or None for no Match."""
+    """The Scan ``scan_id`` finished: the Entry in every Language, or None for no Match.
+
+    ``uncertain`` marks an Uncertain match: its Confidence is below the threshold.
+    """
 
     scan_id: int
     entries: Mapping[Language, Entry] | None
+    uncertain: bool = False
 
 
 @dataclass(frozen=True)
@@ -140,10 +144,10 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
             return new, [*effects, StartScan(scan_id)]
         case ScanInProgress(ScanStep.CAPTURE), Captured(scan_id) if scan_id == state.scan_id:
             return _show(state, ScanInProgress(ScanStep.RECOGNITION))
-        case ScanInProgress(), Recognised(scan_id, entries) if scan_id == state.scan_id:
+        case ScanInProgress(), Recognised(scan_id, entries, uncertain) if scan_id == state.scan_id:
             if entries is None:
                 return _show_message(state, NoMatchMessage())
-            return _show(state, Card(entries))
+            return _show(state, Card(entries, uncertain=uncertain))
         case ScanInProgress(), ScanFailed(scan_id, cause) if scan_id == state.scan_id:
             return _show_message(state, ScanFailureMessage(cause))
         case _:

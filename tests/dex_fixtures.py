@@ -15,7 +15,11 @@ MOSSLING = 42  # an invented Species, at an invented Dex number
 
 # Type keys are PokeAPI's generic words, so the Card can colour the badges;
 # the names shown are invented.
-LEAF, STONE = "grass", "rock"
+LEAF, STONE, FROST = "grass", "rock", "ice"
+
+# An invented regional Form of Mossling, with its own name, types and Artwork
+# but no Description of its own: it uses Mossling's.
+FROSTIAN = "frostian"
 
 MOSSLING_ENTRIES = {
     Language.EN: (
@@ -36,14 +40,30 @@ MOSSLING_ENTRIES = {
 }
 
 
+FROSTIAN_ENTRIES = {
+    Language.EN: ("Frostian Mossling", (EntryType(FROST, "Frost"), EntryType(STONE, "Stone"))),
+    Language.FR: ("Moussinet de Givre", (EntryType(FROST, "Givre"), EntryType(STONE, "Pierre"))),
+    Language.IT: ("Muschietto Gelido", (EntryType(FROST, "Gelo"), EntryType(STONE, "Pietra"))),
+}
+
+
 def artwork_png() -> bytes:
-    """A small blob with a leaf on top, drawn in code."""
+    """A small green blob with a leaf on top, drawn in code."""
+    return _blob(body="#6b8f3a", outline="#2f4a16", leaf="#9acd32")
+
+
+def frostian_artwork_png() -> bytes:
+    """The same blob, frosted blue."""
+    return _blob(body="#7fb3d5", outline="#1f3a5a", leaf="#d6eaf8")
+
+
+def _blob(*, body: str, outline: str, leaf: str) -> bytes:
     image = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    draw.ellipse([(14, 34), (106, 112)], fill="#6b8f3a", outline="#2f4a16", width=3)
+    draw.ellipse([(14, 34), (106, 112)], fill=body, outline=outline, width=3)
     draw.ellipse([(38, 58), (50, 70)], fill="#f5f5dc")
     draw.ellipse([(70, 58), (82, 70)], fill="#f5f5dc")
-    draw.polygon([(60, 6), (80, 36), (60, 44), (40, 36)], fill="#9acd32", outline="#2f4a16")
+    draw.polygon([(60, 6), (80, 36), (60, 44), (40, 36)], fill=leaf, outline=outline)
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
@@ -62,5 +82,16 @@ def seed_dex(data_dir: Path) -> Dex:
                 types=types,
                 description=description,
                 artwork_png=art,
+            )
+        frost_art = frostian_artwork_png()
+        for language, (name, types) in FROSTIAN_ENTRIES.items():
+            dex.add_entry(
+                MOSSLING,
+                FROSTIAN,
+                language,
+                name=name,
+                types=types,
+                description=None,
+                artwork_png=frost_art,
             )
     return Dex(data_dir)

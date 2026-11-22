@@ -11,7 +11,7 @@ main thread; Device only ever sees Gestures. No asyncio, no extra processes.
 import logging
 import queue
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pokedex import device, screens
@@ -28,7 +28,7 @@ from pokedex.device import (
     StartScan,
     Tick,
 )
-from pokedex.dex import Dex, Entry
+from pokedex.dex import Dex
 from pokedex.gestures import GestureDetector
 from pokedex.language import Language
 from pokedex.ports import ButtonEdge, Ports
@@ -107,7 +107,7 @@ class App:
     def _scan(self, scan_id: int) -> None:
         """Post the Scan's outcome. Whatever goes wrong becomes a Scan failure; the app stays up."""
         try:
-            entries = self._capture_and_recognise(scan_id)
+            recognised = self._capture_and_recognise(scan_id)
         except ScanFailure as failure:
             log.warning("scan %d failed: %s", scan_id, failure)
             self._post(ScanFailed(scan_id, failure.cause))
@@ -115,10 +115,10 @@ class App:
             log.exception("scan %d crashed", scan_id)
             self._post(ScanFailed(scan_id, Cause.UNKNOWN))
         else:
-            self._post(Recognised(scan_id, entries))
+            self._post(recognised)
 
-    def _capture_and_recognise(self, scan_id: int) -> Mapping[Language, Entry] | None:
-        """The Entry in every Language, or None for a No match."""
+    def _capture_and_recognise(self, scan_id: int) -> Recognised:
+        """The Entry in every Language (None for a No match), and whether the Match is uncertain."""
         try:
             frame = self._ports.camera.capture()
         except Exception as e:
@@ -126,8 +126,10 @@ class App:
         self._post(Captured(scan_id))
         result = recognise(frame, vision=self._ports.vision, dex=self._dex)
         if not isinstance(result, Match):
-            return None
-        return {lang: self._dex.entry(result.dex_number, result.form, lang) for lang in Language}
+            return Recognised(scan_id, None)
+        entries = {lang: self._dex.entry(result.dex_number, result.form, lang) for lang in Language}
+        uncertain = result.confidence < self._config.recognition.confidence_threshold
+        return Recognised(scan_id, entries, uncertain)
 
     def _tick_forever(self) -> None:
         clock = self._ports.clock
