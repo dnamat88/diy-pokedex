@@ -30,12 +30,13 @@ python3.13 -m venv .venv
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 .venv/bin/pytest
 .venv/bin/pytest --update-goldens   # only when a screen changes on purpose; review the PNGs
-.venv/bin/pytest -m live            # opt-in: real Vision presets and PokeAPI; never in CI
+.venv/bin/pytest -m live            # opt-in: real Vision presets, PokeAPI and Piper Voices; never in CI
 ```
 
 To change a dependency, edit `requirements.in` / `requirements-dev.in` and regenerate the locks with `uv pip compile <in> --universal --python-version 3.13 --generate-hashes -o <lock>`.
 
 - Device logic is the pure `step(state, event) -> (state, effects)` in `pokedex/device.py`; the runtime (`pokedex/app.py`) carries out effects.
+- Commands live in `pokedex/__main__.py`: `python -m pokedex run` (what the service starts; draws Starting up before any heavy import), `selftest` (real hardware, ✔/✘ per check; stop the service first) and `prefetch`.
 - Hardware, network and time go through the nine ports in `pokedex/ports.py`; fakes are in `tests/fakes.py`. Real adapters live in `pokedex/adapters/` and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
 - Only `pokedex/config.py` reads `config.toml`; pass `Config` parts in.
 - Tests and fixtures never contain Nintendo/TPC content: invented text and code-generated images only.

@@ -71,9 +71,18 @@ class ButtonConfig:
 
 @dataclass(frozen=True)
 class DisplayConfig:
+    """The ST7789 panel. The 240×240 screens are centred on a bigger panel."""
+
     width: int
     height: int
     rotation: int
+    invert: bool
+    spi_port: int
+    spi_cs: int
+    spi_speed_hz: int
+    dc_pin: int  # BCM numbering, like every pin here
+    reset_pin: int
+    backlight_pin: int
 
 
 @dataclass(frozen=True)

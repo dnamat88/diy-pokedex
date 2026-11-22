@@ -534,3 +534,16 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
 def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     name = "NotoSans-Bold.ttf" if bold else "NotoSans-Regular.ttf"
     return ImageFont.truetype(_FONTS / name, size, layout_engine=ImageFont.Layout.BASIC)
+
+
+def fit_to_panel(image: Image.Image, width: int, height: int) -> Image.Image:
+    """A screen centred on a panel of another size, with black around it.
+
+    The reference panel is 320×240, so a 240×240 screen gets a black band on
+    each side. A smaller panel shows the centre of the screen.
+    """
+    if image.size == (width, height):
+        return image
+    panel = Image.new("RGB", (width, height), "black")
+    panel.paste(image, ((width - image.width) // 2, (height - image.height) // 2))
+    return panel
