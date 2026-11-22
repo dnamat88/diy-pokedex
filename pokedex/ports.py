@@ -95,16 +95,17 @@ class Vision(Protocol):
 
 
 class PokeAPI(Protocol):
-    def species(self, dex_number: int) -> dict[str, Any]:
-        """The ``pokemon-species`` resource for a Dex number."""
-        ...
+    """PokeAPI REST (never GraphQL). Only Prefetch uses it, during setup.
 
-    def form(self, name: str) -> dict[str, Any]:
-        """The ``pokemon`` resource for a Form."""
+    Errors (HTTP or transport) escape as ``OSError``: Prefetch stops, and a rerun resumes.
+    """
+
+    def resource(self, path: str) -> dict[str, Any]:
+        """The JSON resource at ``path`` under the API root, e.g. ``"pokemon-species/42"``."""
         ...
 
     def artwork(self, url: str) -> bytes:
-        """The image file at an Artwork URL."""
+        """The image file at an Artwork URL taken from a ``pokemon`` resource."""
         ...
 
 

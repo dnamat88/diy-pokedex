@@ -223,21 +223,30 @@ class FakeVision:
 
 
 class FakePokeAPI:
-    """Serves invented resources the test put in ``species_by_number`` and friends."""
+    """Serves invented resources the test put in ``resources`` and ``artworks``.
+
+    ``requests`` lists every path and Artwork URL asked for, in order. Put a path or URL
+    in ``drop_at`` to make that request fail like a dropped connection.
+    """
 
     def __init__(self) -> None:
-        self.species_by_number: dict[int, dict[str, Any]] = {}
-        self.forms_by_name: dict[str, dict[str, Any]] = {}
-        self.artwork_by_url: dict[str, bytes] = {}
+        self.resources: dict[str, dict[str, Any]] = {}
+        self.artworks: dict[str, bytes] = {}
+        self.requests: list[str] = []
+        self.drop_at: str | None = None
 
-    def species(self, dex_number: int) -> dict[str, Any]:
-        return self.species_by_number[dex_number]
-
-    def form(self, name: str) -> dict[str, Any]:
-        return self.forms_by_name[name]
+    def resource(self, path: str) -> dict[str, Any]:
+        self._request(path)
+        return self.resources[path]
 
     def artwork(self, url: str) -> bytes:
-        return self.artwork_by_url[url]
+        self._request(url)
+        return self.artworks[url]
+
+    def _request(self, what: str) -> None:
+        self.requests.append(what)
+        if what == self.drop_at:
+            raise ConnectionResetError(f"connection dropped at {what}")
 
 
 class FakeClock:
