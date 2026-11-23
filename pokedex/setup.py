@@ -90,6 +90,9 @@ Before you go on, read this and type yes to accept it.
    are an adult, that you accept that service's terms, and that as parent or
    guardian you consent to a child using this device under your supervision.
    This project promises no compliance with any service's terms.
+
+Full text: README, "Credits & Legal" and "Before you build":
+https://github.com/dnamat88/diy-pokedex#credits--legal
 """
 
 # One line each on cost, daily limit and data use, shown when choosing a preset.

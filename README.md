@@ -43,7 +43,7 @@ By installing the device you confirm that:
 - you have read and accept the terms of the service you choose;
 - as parent or guardian, you consent to a child using the device, **always under your supervision**.
 
-This project checked the services' terms on 2026-11-23 (links below) and picked the two whose terms allow this use and which do not train their AI on your photos. It promises no compliance with any service's terms: they can change, and checking them is your job. Setup shows a short version of this and asks you to type `yes`.
+This project checked the services' terms on 2026-11-23 (links below) and picked the two whose terms allow this use and which do not train their AI on your photos. It promises no compliance with any service's terms: they can change, and checking them is your job. Setup shows a short version of this, with a link back to this README, and asks you to type `yes`.
 
 ### Free or Paid: the two presets
 

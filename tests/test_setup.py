@@ -275,6 +275,15 @@ def test_interactive_setup_asks_every_question_with_free_first(world: World) -> 
     assert world.env_file() == {"OPENAI_API_KEY": OPENAI_KEY}
 
 
+def test_terms_prompt_links_to_the_readme_legal_section(world: World) -> None:
+    world.answers = ["no"]
+    world.run()
+    link = "https://github.com/dnamat88/diy-pokedex#credits--legal"
+    assert link in world.output()
+    # The anchor must still exist: the README heading it points at.
+    assert "\n## Credits & Legal\n" in (pokedex_setup.CLONE / "README.md").read_text()
+
+
 def test_terms_not_accepted_stop_setup(world: World) -> None:
     world.answers = ["no"]
     assert world.run() == FAILED
