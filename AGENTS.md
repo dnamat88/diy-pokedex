@@ -35,10 +35,37 @@ python3.13 -m venv .venv
 
 To change a dependency, edit `requirements.in` / `requirements-dev.in` and regenerate the locks with `uv pip compile <in> --universal --python-version 3.13 --generate-hashes -o <lock>`.
 
-- Device logic is the pure `step(state, event) -> (state, effects)` in `pokedex/device.py`; the runtime (`pokedex/app.py`) carries out effects.
-- Commands live in `pokedex/__main__.py`: `python -m pokedex run` (what the service starts; draws Starting up before any heavy import), `selftest` (real hardware, ✔/✘ per check; stop the service first), `prefetch` and `setup` (what `./setup.sh` hands off to after its bash bootstrap; logic in `pokedex/setup.py`).
-- Device trials: `scripts/deploy-pi <branch> [setup flags]` pushes the branch, then over SSH checks out that exact commit detached in the device's clone and runs `./setup.sh`; it exits with setup's code. The host is an alias in your own `~/.ssh/config` (default `pokedex`, or `POKEDEX_HOST`); the clone is `~/diy-pokedex` (or `POKEDEX_DIR`). Never rsync; no address in the repo.
-- Hardware, network and time go through the nine ports in `pokedex/ports.py`; setup's system commands go through `System` and its downloads through `Downloader`, both in `pokedex/setup.py`. Fakes are in `tests/fakes.py`. Real adapters live in `pokedex/adapters/` and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
-- Only `pokedex/config.py` reads `config.toml`; pass `Config` parts in.
-- Tests and fixtures never contain Nintendo/TPC content: invented text and code-generated images only.
-- Nothing private in files, commit messages or PR text (no real names, hostnames, private IPs, home paths, personal emails): the privacy scan fails CI. See `docs/privacy-scan.md`.
+### Commands
+
+`pokedex/__main__.py` holds the four commands:
+
+- `python -m pokedex run`: what the service starts; draws Starting up before any heavy import.
+- `selftest`: real hardware, ✔/✘ per check; stop the service first (`sudo systemctl stop pokedex`).
+- `prefetch`: fills the Dex from PokeAPI; resumable.
+- `setup`: what `./setup.sh` hands off to after its bash bootstrap; logic in `pokedex/setup.py`.
+
+Device trials: `scripts/deploy-pi <branch> [setup flags]` pushes the branch, then over SSH checks out that exact commit detached in the device's clone and runs `./setup.sh`; it exits with setup's code. The host is an alias in your own `~/.ssh/config` (default `pokedex`, or `POKEDEX_HOST`); the clone is `~/diy-pokedex` (or `POKEDEX_DIR`). Never rsync; no address in the repo. Before release and after adapter, setup or service PRs, run `docs/smoke-checklist.md`.
+
+### Modules
+
+Each module's docstring is its spec; read it before changing the module.
+
+- `device.py`: the pure `step(state, event) -> (state, effects)`, every screen and Gesture policy. `app.py`, the runtime, carries out the effects (one main thread, one event queue, workers that post back).
+- `recognition.py` (Frame → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (240×240 images, EN/FR/IT text).
+- `prefetch.py`, `selftest.py`, `setup.py`: the non-app commands.
+- `config.py`: the only reader of `config.toml`; pass `Config` parts in.
+
+### Seams
+
+Hardware, network and time go through the nine ports in `pokedex/ports.py`; setup's system commands go through `System` and its downloads through `Downloader`, both in `pokedex/setup.py`. Fakes are in `tests/fakes.py`; tests drive the app through them and assert on the fake Display and Speaker. Real adapters live in `pokedex/adapters/`, stay thin (CI never runs them), and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
+
+### Privacy and content rules
+
+- Nothing private in files, commit messages or PR text (no real names, hostnames, private IPs, home paths, personal emails, keys): the privacy scan fails CI. See `docs/privacy-scan.md`.
+- Tests, fixtures and images use invented text and code-generated images only: no Nintendo/TPC content (Artwork, Species names as data, Descriptions), no people.
+- Logs never hold the API key, Account ID, Frames or model output beyond the Species name.
+
+### Docs
+
+- Domain words (Scan, Card, Entry, Form…): `GLOSSARY.md`. Hard-to-reverse decisions: `docs/adr/`.
+- Cloner docs: `README.md`, `docs/hardware.md`, `docs/porting.md`, `CREDITS.md`. `tests/test_docs.py` fails when a setup phase or Scan failure cause lacks a README troubleshooting row, or a pinned Voice lacks a credit: add the row with the change.
