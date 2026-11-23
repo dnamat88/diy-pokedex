@@ -44,6 +44,7 @@ import shutil
 import textwrap
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple, Protocol, TextIO
 from urllib.parse import urlsplit
@@ -161,20 +162,6 @@ VOICES = (
         "146ab9c634afe524e9fb7530f2510df7a42fb1db56b52658ca1fb3d98001a62a",
         "M-AILABS Speech Dataset (caito.de), BSD-style licence",
     ),
-)
-
-# The phases this command runs, in order (setup.sh runs Prerequisites, Packages and
-# Python before it). The README has a troubleshooting row for each: tests/test_docs.py.
-PHASES = (
-    "Interfaces",
-    "Terms",
-    "Settings",
-    "Credentials",
-    "Voices",
-    "Prefetch",
-    "Service",
-    "Self-test",
-    "Start",
 )
 
 # Phases that are mostly waiting for the network: their time is totalled apart.
@@ -324,18 +311,7 @@ def setup(
         env=env,
         voices=voices,
     )
-    steps = (
-        run.interfaces,
-        run.terms,
-        run.settings,
-        run.credentials,
-        run.download_voices,
-        run.prefetch,
-        run.service,
-        run.selftest,
-        run.start,
-    )
-    phases: list[tuple[str, Callable[[], str]]] = list(zip(PHASES, steps, strict=True))
+    phases = [(name, partial(step, run)) for name, step in STEPS]
     results = [PhaseResult(name, True, seconds, "setup.sh") for name, seconds in options.bootstrap]
     for index, (name, phase) in enumerate(phases):
         log.say(f"\n── {name}")
@@ -852,6 +828,23 @@ class _Run:
     def _need_interactive(self, flag: str) -> None:
         if not self.options.interactive:
             raise PhaseFailed(f"non-interactive: pass {flag}")
+
+
+# The phases this command runs, in order, each with its step (setup.sh runs
+# Prerequisites, Packages and Python before it). Adding or moving a phase is one
+# edit here. The README has a troubleshooting row for each: tests/test_docs.py.
+STEPS: tuple[tuple[str, Callable[[_Run], str]], ...] = (
+    ("Interfaces", _Run.interfaces),
+    ("Terms", _Run.terms),
+    ("Settings", _Run.settings),
+    ("Credentials", _Run.credentials),
+    ("Voices", _Run.download_voices),
+    ("Prefetch", _Run.prefetch),
+    ("Service", _Run.service),
+    ("Self-test", _Run.selftest),
+    ("Start", _Run.start),
+)
+PHASES = tuple(name for name, _ in STEPS)
 
 
 def credential_problem(
