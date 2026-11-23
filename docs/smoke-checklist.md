@@ -31,7 +31,7 @@ Copy the list into the PR or release notes and tick it. Write down the measured 
 
 With the service stopped (`sudo systemctl stop pokedex`), run `.venv/bin/python -m pokedex selftest`:
 
-- [ ] **Startup** ✔ under 5 s from service start to the first screen. Write down the time.
+- [ ] **Startup** ✔ under 5 s: the self-test starts `python -m pokedex run` on its own and times it from process start to its first screen ("Starting…"). It does not go through the service; section 4 checks that. Write down the time.
 - [ ] **Screen**: the test pattern is the right way up, with true colours (not a negative).
 - [ ] **Camera** ✔.
 - [ ] **Voice** en, fr, it: one sentence each, clearly audible, male voice.

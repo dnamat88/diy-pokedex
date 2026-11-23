@@ -39,7 +39,7 @@ To change a dependency, edit `requirements.in` / `requirements-dev.in` and regen
 
 `pokedex/__main__.py` holds the four commands:
 
-- `python -m pokedex run`: what the service starts; draws Starting up before any heavy import.
+- `python -m pokedex run`: what the service starts; draws the "Starting…" screen (`strings.py` `starting`, with "Recognition by AI (online)") before any heavy import.
 - `selftest`: real hardware, ✔/✘ per check; stop the service first (`sudo systemctl stop pokedex`).
 - `prefetch`: fills the Dex from PokeAPI; resumable.
 - `setup`: what `./setup.sh` hands off to after its bash bootstrap; logic in `pokedex/setup.py`.
@@ -53,6 +53,7 @@ Each module's docstring is its spec; read it before changing the module.
 - `device.py`: the pure `step(state, event) -> (state, effects)`, every screen and Gesture policy. `app.py`, the runtime, carries out the effects (one main thread, one event queue, workers that post back).
 - `recognition.py` (Frame → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (240×240 images, EN/FR/IT text).
 - `prefetch.py`, `selftest.py`, `setup.py`: the non-app commands.
+- `language.py`: the supported Languages, in the order a Hold cycles through them.
 - `config.py`: the only reader of `config.toml`; pass `Config` parts in.
 
 ### Seams
@@ -68,4 +69,4 @@ Hardware, network and time go through the nine ports in `pokedex/ports.py`; setu
 ### Docs
 
 - Domain words (Scan, Card, Entry, Form…): `GLOSSARY.md`. Hard-to-reverse decisions: `docs/adr/`.
-- Cloner docs: `README.md`, `docs/hardware.md`, `docs/porting.md`, `CREDITS.md`. `tests/test_docs.py` fails when a setup phase or Scan failure cause lacks a README troubleshooting row, or a pinned Voice lacks a credit: add the row with the change.
+- Cloner docs: `README.md`, `docs/hardware.md`, `docs/porting.md`, `CREDITS.md`. `tests/test_docs.py` fails when a setup phase or Scan failure cause lacks a README troubleshooting row, a setup phase is missing from the README install steps, or a pinned Voice lacks a credit: update the README or `CREDITS.md` with the change.

@@ -164,7 +164,7 @@ Setup runs in **phases** and prints ✔ or ✘ for each, with its time:
 7. **Voices**: downloads the three voices (English, French, Italian) and checks each file.
 8. **Prefetch**: downloads every Pokémon's names, entries and pictures from PokeAPI. This is the long one, with a progress bar. If it stops, run `./setup.sh` again: it carries on where it stopped.
 9. **Service**: installs the Pokédex as a service that starts at boot, with permission to power off and nothing more.
-10. **Self-test**: checks the screen, the camera and each voice. You should see a test pattern and hear one sentence per Language.
+10. **Self-test**: checks how fast the device starts (under 5 seconds to the first screen), the screen, the camera, each Voice and the button. You should see a test pattern and hear one sentence per Language. Under setup it runs without asking you anything, so nobody checks the screen by eye and no button presses are asked for: run `.venv/bin/python -m pokedex selftest` yourself (service stopped) for the full interactive check.
 11. **Start**: starts the Pokédex.
 
 At the end you see a summary and **"Press the button and point at a Pokémon"**.
