@@ -1,6 +1,8 @@
 # Porting guide
 
-**Only the reference hardware is tested** (Raspberry Pi 3B+, ST7789 SPI display, Pi camera, one button on GPIO 17, MAX98357A I2S amplifier: see [hardware.md](hardware.md)). **Ports are untested.** This page lists what you would change and what code you would write; it promises nothing about whether the result works.
+Porting here means building the device on other hardware. It is not the same as a **port** below, which is one of the interfaces in `pokedex/ports.py`.
+
+**Only the reference hardware is tested** (Raspberry Pi 3B+, ST7789 SPI display, Pi camera, one button on GPIO 17, MAX98357A I2S amplifier: see [hardware.md](hardware.md)). **Other builds are untested.** This page lists what you would change and what code you would write; it promises nothing about whether the result works.
 
 There is one code path for all hardware. A different part is supported in one of two ways:
 
@@ -23,19 +25,19 @@ Setup copies `config.example.toml` to `config.toml` the first time. Edit `config
 | `[audio] device` | `"default"` | The sound should go to another ALSA (Linux sound system) device; list them with `aplay -L` |
 | `[gestures] hold_s`, `long_hold_s` | `1.0`, `4.0` | The Press / Hold / Long hold timings feel wrong on your button |
 | `[recognition] confidence_threshold` | `0.6` | Too many or too few "?" after names |
-| `[reading] cache_cap_mb` | `500` | Your SD card is small or large: the space kept for spoken readings |
+| `[reading] cache_cap_mb` | `500` | Your SD card is small or large: the space kept for the Reading cache |
 
 A different sound output (USB speaker, HDMI, the headphone jack) also means undoing what setup did for the amplifier in `/boot/firmware/config.txt`: setup adds `dtoverlay=max98357a` and `dtparam=audio=off`, and keeps a backup next to it as `config.txt.pokedex-backup`. Setup adds them again on every run, so this is a change to `pokedex/setup.py` too.
 
 ## 2. Writing an adapter
 
-Hardware, network and time reach the code only through nine **ports**: small interfaces in [`pokedex/ports.py`](../pokedex/ports.py). Each has one **adapter**, the real code for the reference hardware, in [`pokedex/adapters/`](../pokedex/adapters/). A port of the device writes a new adapter for the same interface and nothing else: the rest of the code does not know which adapter it talks to.
+Hardware, network and time reach the code only through nine **ports**: small interfaces in [`pokedex/ports.py`](../pokedex/ports.py). Each has one **adapter**, the real code for the reference hardware, in [`pokedex/adapters/`](../pokedex/adapters/). Another build writes a new adapter for the same interface and nothing else: the rest of the code does not know which adapter it talks to.
 
 The four hardware ports:
 
-| Port | What it must do | Reference adapter | A port would write, for example |
+| Port | What it must do | Reference adapter | Another build would write, for example |
 |---|---|---|---|
-| Camera | `start()` gets the camera ready; `capture()` returns one photo as JPEG bytes | `PiCamera` in `adapters/camera.py` (picamera2) | A USB webcam adapter (e.g. with OpenCV) |
+| Camera | `start()` gets the camera ready; `capture()` returns one Frame (the picture of one Capture) as JPEG bytes | `PiCamera` in `adapters/camera.py` (picamera2) | A USB webcam adapter (e.g. with OpenCV) |
 | Display | `show(image)` puts a 240×240 Pillow image on the screen | `St7789Display` in `adapters/display.py` (ST7789 over SPI) | An ILI9341 or a framebuffer (`/dev/fb1`) adapter |
 | Button | `listen(on_edge)` reports each raw press and release with its time; no timing logic | `GpioButton` in `adapters/button.py` (libgpiod) | An adapter for a button on an I/O expander or a USB keypad |
 | Speaker | `play(chunk)` plays raw 16-bit mono audio and blocks; `stop()` stops at once | `AplaySpeaker` in `adapters/speaker.py` (ALSA `aplay`) | Usually not needed: change `[audio] device` instead |
@@ -57,8 +59,8 @@ Facts about other boards and parts, not promises. Nobody has tried them with thi
 
 | Alternative | What is known | What would change |
 |---|---|---|
-| Raspberry Pi 4 or 5 | Same 40-pin header and the same Raspberry Pi OS. More memory and a faster CPU, so the voice should be quicker | Probably nothing in `config.toml`. The Pi 5 has a different camera connector (it needs a different ribbon cable) |
-| Raspberry Pi Zero 2 W | Same header, 512 MB of memory against the 3B+'s 1 GB. One voice takes about 240 MB | Probably the same settings. Memory may run out while a voice loads |
+| Raspberry Pi 4 or 5 | Same 40-pin header and the same Raspberry Pi OS. More memory and a faster CPU, so the Voice should be quicker | Probably nothing in `config.toml`. The Pi 5 has a different camera connector (it needs a different ribbon cable) |
+| Raspberry Pi Zero 2 W | Same header, 512 MB of memory against the 3B+'s 1 GB. One Voice takes about 240 MB | Probably the same settings. Memory may run out while a Voice loads |
 | ST7789 240×240 panel | Same driver chip, square | `width = 240`, `height = 240`; any `rotation` |
 | ST7789 240×320 or 320×240 of another make | Same driver chip | `width`, `height`, `rotation`, `invert` |
 | USB speaker or headphone jack instead of I2S | ALSA can play to them | `[audio] device`, and undoing setup's amplifier lines (see above) |

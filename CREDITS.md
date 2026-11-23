@@ -18,7 +18,7 @@ The three Voices are downloaded by setup from [rhasspy/piper-voices](https://hug
 
 | Component | Author | Licence | Note |
 |---|---|---|---|
-| [piper-tts](https://github.com/OHF-Voice/piper1-gpl) (Piper) | Open Home Foundation | GPL-3.0 | The speech engine that turns text into voice on the device. **piper-tts is GPL-3.0 and is installed separately by setup**, from the Python package index; this repository's MIT licence covers only its own code |
+| [piper-tts](https://github.com/OHF-Voice/piper1-gpl) (Piper) | Open Home Foundation | GPL-3.0 | The speech engine that turns text into speech on the device, with the Voices above. **piper-tts is GPL-3.0 and is installed separately by setup**, from the Python package index; this repository's MIT licence covers only its own code |
 | [st7789](https://github.com/pimoroni/st7789-python) | Pimoroni | MIT | The display driver |
 | [Pillow](https://python-pillow.github.io/) | Jeffrey A. Clark and contributors | MIT-CMU | Draws the screens |
 | [picamera2](https://github.com/raspberrypi/picamera2) | Raspberry Pi | BSD-2-Clause | Camera library, from Raspberry Pi OS packages |

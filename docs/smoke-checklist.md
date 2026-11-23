@@ -34,7 +34,7 @@ With the service stopped (`sudo systemctl stop pokedex`), run `.venv/bin/python 
 - [ ] **Startup** ✔ under 5 s: the self-test starts `python -m pokedex run` on its own and times it from process start to its first screen ("Starting…"). It does not go through the service; section 4 checks that. Write down the time.
 - [ ] **Screen**: the test pattern is the right way up, with true colours (not a negative).
 - [ ] **Camera** ✔.
-- [ ] **Voice** en, fr, it: one sentence each, clearly audible, male voice.
+- [ ] **Voice** en, fr, it: one sentence each, clearly audible, a male Voice.
 - [ ] **Button**: Press, Hold and Long hold are each reported once, at the right time.
 
 Then `sudo systemctl start pokedex`.
@@ -42,7 +42,7 @@ Then `sudo systemctl start pokedex`.
 ## 4. Using the device
 
 - [ ] After a reboot, "Starting…" and "Recognition by AI (online)" appear within 5 s of the service starting, then Idle.
-- [ ] **Press** on a known toy or card: "Hold still…", "Looking…", then its Card; the Description is read aloud.
+- [ ] **Press** on a known toy or trading card: "Hold still…", "Looking…", then its Card; the Description is read aloud.
 - [ ] **Press during a Reading** stops it and starts a new Scan. A Press during "Looking…" is ignored.
 - [ ] Pointing at something that is not a Pokémon gives "?" and "No Pokémon found"; it returns to Idle after 10 s.
 - [ ] **Hold** (1–4 s): "Release for <Language>" while held; on release a toast with the new Language; the Card re-renders and the Reading restarts in that Language. The top bar chip shows "…" while the Voice loads.

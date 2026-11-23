@@ -1,6 +1,6 @@
 # diy-pokedex
 
-A handheld Pokédex you build with a Raspberry Pi: point it at a toy, a card or a drawing, press the button, and it shows the Pokémon and reads its entry aloud.
+A handheld Pokédex you build with a Raspberry Pi: point it at a toy, a trading card or a drawing, press the button, and it shows the Pokémon and reads its Entry aloud.
 
 *Pokémon and Pokémon character names are trademarks of Nintendo. This project is not affiliated with or endorsed by Nintendo, Creatures Inc., GAME FREAK Inc. or The Pokémon Company. Full text in [Credits & Legal](#credits--legal).*
 
@@ -25,13 +25,15 @@ A handheld Pokédex you build with a Raspberry Pi: point it at a toy, a card or 
 
 Read this section before you buy anything. It explains what the device sends over the internet, what it costs and whose rules apply.
 
+A word with a capital letter, such as Scan, Frame, Card, Entry or Voice, has one fixed meaning in this project: [GLOSSARY.md](GLOSSARY.md) lists them all.
+
 ### Recognition by AI (online)
 
-The device does not recognise Pokémon by itself. At every Scan (one press of the button) it takes **one photo** and sends it over the internet to an online AI (artificial intelligence) service, which answers with the name of the Pokémon it sees. The boot screen says so: "Recognition by AI (online)".
+The device does not recognise Pokémon by itself. At every Scan (one Press of the button) it takes **one photo**, called a Frame, and sends it over the internet to an online AI (artificial intelligence) service, which answers with the name of the Pokémon it sees. The boot screen says so: "Recognition by AI (online)".
 
-- The photo leaves your home. Point the camera at the toy or card, not at people or private things.
+- The Frame leaves your home. Point the camera at the toy or trading card, not at people or private things.
 - Without Wi-Fi the device cannot recognise anything. It shows "!" and "No Wi-Fi".
-- Everything else works offline: names, entries and pictures are downloaded once during setup, and the voice is made on the device by Piper (a text-to-speech program).
+- Everything else works offline: the Entries (names, Descriptions and Artwork) are downloaded once during setup, and the speech is made on the device by Piper (a text-to-speech program) with one Voice per Language.
 
 ### Your API account, your terms
 
@@ -43,7 +45,7 @@ By installing the device you confirm that:
 - you have read and accept the terms of the service you choose;
 - as parent or guardian, you consent to a child using the device, **always under your supervision**.
 
-This project checked the services' terms on 2026-11-23 (links below) and picked the two whose terms allow this use and which do not train their AI on your photos. It promises no compliance with any service's terms: they can change, and checking them is your job. Setup shows a short version of this, with a link back to this README, and asks you to type `yes`.
+This project checked the services' terms on 2026-11-23 (links below) and picked the two whose terms allow this use and which do not train their AI on your Frames. It promises no compliance with any service's terms: they can change, and checking them is your job. Setup shows a short version of this, with a link back to this README, and asks you to type `yes`.
 
 ### Free or Paid: the two presets
 
@@ -55,7 +57,7 @@ Setup asks you to choose one. You can switch later with `./setup.sh --reconfigur
 | Cost | No cost within the daily allowance | Paid per Scan from prepaid credit (minimum top-up 5 USD) |
 | Daily limit | 10,000 "Neurons" (Cloudflare's unit) a day, reset at 00:00 UTC. How many Scans that is: see below | None, as long as you have credit |
 | Price | Free allowance only (going beyond it needs Cloudflare's Workers Paid plan, at least 5 USD a month; this project does not use it) | 0.25 USD per million input tokens, 2.00 USD per million output tokens. Our estimate: a fraction of a cent per Scan, not yet measured |
-| Your photos | Not used to train AI ([Cloudflare: Workers AI privacy](https://developers.cloudflare.com/workers-ai/platform/privacy/)) | Not used to train AI unless you opt in; kept up to 30 days for abuse monitoring ([OpenAI: enterprise privacy](https://openai.com/enterprise-privacy/)) |
+| Your Frames | Not used to train AI ([Cloudflare: Workers AI privacy](https://developers.cloudflare.com/workers-ai/platform/privacy/)) | Not used to train AI unless you opt in; kept up to 30 days for abuse monitoring ([OpenAI: enterprise privacy](https://openai.com/enterprise-privacy/)) |
 | Terms | [Cloudflare terms](https://www.cloudflare.com/terms/) | [OpenAI Services Agreement](https://openai.com/policies/services-agreement/): minors only with a parent's or guardian's consent |
 | Recognition | Measured on 23 web photos: 20 right. Toys are the hardest case | Not measured: chosen on trust in OpenAI's vision quality |
 
@@ -66,7 +68,7 @@ Setup asks you to choose one. You can switch later with `./setup.sh --reconfigur
 
 Either is far more than a child does in a day. When the allowance runs out the device shows "!" and "Daily limit reached" until 00:00 UTC; nothing is charged.
 
-Expect the device to recognise less well than the web-photo test above: the Pi camera takes darker, blurrier photos, and small toys in a wide shot are often missed.
+Expect the device to recognise less well than the web-photo test above: the Pi camera takes darker, blurrier Frames, and small toys in a wide shot are often missed.
 
 ## What you need
 
@@ -161,8 +163,8 @@ Setup runs in **phases** and prints ✔ or ✘ for each, with its time:
 4. **Terms**: shows the disclaimer and the "Your API account, your terms" summary. Type `yes`.
 5. **Settings**: asks Free or Paid, and the Language the device starts in (English, French or Italian).
 6. **Credentials**: asks for your token and Account ID (Free) or your API key (Paid). What you type is hidden. Setup then makes **one real call** with a plain coloured test picture, to check them. If something is wrong it says what (key, Account ID, quota, network) and asks again.
-7. **Voices**: downloads the three voices (English, French, Italian) and checks each file.
-8. **Prefetch**: downloads every Pokémon's names, entries and pictures from PokeAPI. This is the long one, with a progress bar. If it stops, run `./setup.sh` again: it carries on where it stopped.
+7. **Voices**: downloads the three Voices (English, French, Italian) and checks each file.
+8. **Prefetch**: downloads every Pokémon's Entries (names, Descriptions and Artwork) from PokeAPI. This is the long one, with a progress bar. If it stops, run `./setup.sh` again: it carries on where it stopped.
 9. **Service**: installs the Pokédex as a service that starts at boot, with permission to power off and nothing more.
 10. **Self-test**: checks how fast the device starts (under 5 seconds to the first screen), the screen, the camera, each Voice and the button. You should see a test pattern and hear one sentence per Language. Under setup it runs without asking you anything, so nobody checks the screen by eye and no button presses are asked for: run `.venv/bin/python -m pokedex selftest` yourself (service stopped) for the full interactive check.
 11. **Start**: starts the Pokédex.
@@ -185,19 +187,19 @@ The device has one button. How long you hold it decides what happens:
 
 | You do | Called | What happens |
 |---|---|---|
-| Press and let go (under 1 second) | **Press** | Scans what the camera sees. The screen says "Hold still…" while it takes the photo, then "Looking…". |
+| Press and let go (under 1 second) | **Press** | Scans what the camera sees. The screen says "Hold still…" while it takes the Frame, then "Looking…". |
 | Hold 1 to 4 seconds, then let go | **Hold** | Switches the Language: English → French → Italian → English. While you hold, the screen says which Language you get if you let go now. |
 | Keep holding until 4 seconds | **Long hold** | Turns the device off. A red bar counts down while you hold. Wait for the black screen before you unplug it. |
 
 What you see after a Scan:
 
-- **The Pokémon's card**: picture, name, types and number, and the entry is read aloud. The card stays until the next Press. A Press while it is reading stops the reading and scans again.
+- **The Pokémon's Card**: Artwork, name, types and number, and its Description is read aloud (the Reading). The Card stays until the next Press. A Press during the Reading stops it and starts a new Scan.
   - A **"?" after the name**: the AI was not sure. It is a best guess.
-  - **"Form unknown"**: the AI named a form (such as a regional one) that the device does not know, so it shows the usual form.
-- **A big "?" and "No Pokémon found"**: the photo was looked at, but no Pokémon was found. Try another angle, more light, or get closer. It goes back to the start after 10 seconds.
+  - **"Form unknown"**: the AI named a Form (such as a regional one) that the device does not know, so it shows the Default Form.
+- **A big "?" and "No Pokémon found"**: the Frame was looked at, but no Pokémon was found. Try another angle, more light, or get closer. It goes back to the start after 10 seconds.
 - **A big "!"**: the Scan could not be done at all, for a reason written under it (no Wi-Fi, daily limit, camera problem…). This is not "no Pokémon": nothing was looked at. See [When the screen shows "!"](#when-the-screen-shows-). It goes back to the start after 10 seconds.
 
-The first reading in a Language can take a few seconds while the voice loads ("Loading voice…"). A Pokémon heard before is read at once.
+The first Reading in a Language can take a few seconds while its Voice loads ("Loading voice…"). A Pokémon heard before is read at once.
 
 ## Update, reconfigure, uninstall
 
@@ -257,12 +259,12 @@ The Scan could not be done. The words under the "!" say why.
 | No Wi-Fi | The AI service could not be reached | Check the Wi-Fi (`sudo nmtui` on the Pi) and that the router is online. Press to try again |
 | Daily limit reached | Free: today's 10,000 Neurons are used up. Paid: no credit left, or too many requests | Free: wait until 00:00 UTC. Paid: add credit on the OpenAI billing page |
 | API key not accepted | The service refused the token, key or Account ID (deleted, expired or mistyped) | Make a new token or key (see [Get API credentials](#get-api-credentials)), then `./setup.sh --reconfigure` |
-| Camera problem | The photo could not be taken | Turn the device off, check the camera ribbon cable (both ends, contacts the right way round), turn it on again |
+| Camera problem | The Frame could not be taken | Turn the device off, check the camera ribbon cable (both ends, contacts the right way round), turn it on again |
 | Something went wrong | An unexpected error, such as an answer from the AI the device could not understand | Press to try again. If it keeps happening, restart the device and look at `journalctl -u pokedex -b` |
 
 ## Other hardware
 
-Only the reference hardware above is tested. For another Pi, display, button pin or sound device, see [docs/porting.md](docs/porting.md): which settings to change in `config.toml` and which code a port would need. Ports are untested.
+Only the reference hardware above is tested. For another Pi, display, button pin or sound device, see [docs/porting.md](docs/porting.md): which settings to change in `config.toml` and which code another build would need. Other builds are untested.
 
 ## Contributing
 

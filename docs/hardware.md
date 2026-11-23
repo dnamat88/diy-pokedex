@@ -73,7 +73,7 @@ A ribbon in the wrong way round shows up as "Camera problem" on the screen and a
 - Mount the display and the camera on the same side, so the child sees the screen while pointing the camera.
 - Put the button where a thumb rests naturally while holding the device.
 - Keep the camera ribbon away from sharp edges and tight folds.
-- Check every wire against the table before the first power-on, then run `./setup.sh` (see the [README](../README.md#install)). Its **Self-test** phase checks the screen, the camera and each voice.
+- Check every wire against the table before the first power-on, then run `./setup.sh` (see the [README](../README.md#install)). Its **Self-test** phase checks the startup time, the screen, the camera, each Voice and the button.
 
 ## Checking the hardware later
 
@@ -85,4 +85,4 @@ sudo systemctl stop pokedex
 sudo systemctl start pokedex
 ```
 
-It reports ✔ or ✘ for the startup time, the screen, the camera, each voice and the button (press, hold and long-hold it during the 10 seconds it listens; the long hold does not turn the device off here).
+It reports ✔ or ✘ for the startup time, the screen, the camera, each Voice and the button (Press, Hold and Long hold it during the 10 seconds it listens; the Long hold does not turn the device off here).
