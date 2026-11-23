@@ -13,9 +13,22 @@ its time, and ends with a summary:
   Language, written to ``config.toml``.
 - **Credentials**: the preset's secrets, checked with one real call carrying
   a generated solid-colour image, then saved to the env file (mode 600).
+- **Voices**: the three Piper Voices from ``rhasspy/piper-voices`` at a
+  pinned revision, each file checked against its sha256.
+- **Prefetch**: the full, blocking, resumable Prefetch. A Dex of another
+  schema is rebuilt; a complete one is kept. The Reading cache is never touched.
+- **Service**: ``pokedex.service`` (enabled at boot, running as the cloner),
+  the groups the hardware needs, and a polkit rule allowing power-off only.
+- **Self-test**: the non-interactive self-test, with the service stopped.
+- **Start**: the service (re)started and checked ``active``. It is never
+  started before Prefetch completes.
 
 Every phase checks whether it is already done and skips it. ``config.toml``
-and the env file are never overwritten, except by ``--reconfigure``.
+and the env file are never overwritten, except by ``--reconfigure``. So
+``git pull && ./setup.sh`` is also the upgrade.
+
+``--uninstall`` removes the service, the polkit rule, the env file and, after
+asking, the data directory. Apt packages, interfaces, groups and the clone stay.
 
 Secrets go only to the env file: never to ``config.toml``, ``setup.log`` or
 the terminal (any secret that reaches a message is masked). ``setup.log`` in
@@ -23,11 +36,13 @@ the data directory gets the phases, times and errors, and on failure its last
 line names the phase and the command to retry.
 """
 
+import hashlib
 import io
 import os
 import re
+import shutil
 import textwrap
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol, TextIO
@@ -36,12 +51,21 @@ from urllib.parse import urlsplit
 from PIL import Image
 
 from pokedex import config as config_module
+from pokedex import dex as dex_module
+from pokedex import prefetch as prefetch_module
+from pokedex.adapters.synth import VOICES_DIR
 from pokedex.config import Config, VisionPreset
 from pokedex.language import Language
-from pokedex.ports import Clock, Vision, VisionError
+from pokedex.ports import Clock, PokeAPI, Vision, VisionError
 
+CLONE = Path(__file__).resolve().parent.parent  # the git clone setup runs from
 ENV_FILE = Path("~/.config/pokedex/env").expanduser()
 BOOT_CONFIG = Path("/boot/firmware/config.txt")
+SERVICE = "pokedex.service"
+SERVICE_FILE = Path("/etc/systemd/system") / SERVICE
+POLKIT_RULE = Path("/etc/polkit-1/rules.d/50-pokedex-poweroff.rules")
+GROUPS = ("gpio", "spi", "video", "audio")  # button, display, camera, sound
+START_SETTLE_S = 3.0  # wait this long after starting the service, then check it is still up
 LOG_NAME = "setup.log"
 TERMS_NAME = "terms-accepted"  # in the data directory
 REBOOT_NAME = "reboot-pending"  # in the data directory: the boot id that still needs a reboot
@@ -93,6 +117,56 @@ ONBOARD_AUDIO_ON = "dtparam=audio=on"
 ONBOARD_AUDIO_OFF = "dtparam=audio=off"  # so ALSA's ``default`` is the amplifier
 
 
+@dataclass(frozen=True)
+class VoiceDownload:
+    """One Piper Voice: its two files in ``rhasspy/piper-voices``, their sha256, its credit."""
+
+    model: str  # also the file names: <model>.onnx and <model>.onnx.json
+    folder: str  # in the Hugging Face repository
+    onnx_sha256: str
+    json_sha256: str
+    credit: str
+
+    def files(self) -> list[tuple[str, str]]:
+        """``(file name, sha256)`` for each file."""
+        return [
+            (f"{self.model}.onnx", self.onnx_sha256),
+            (f"{self.model}.onnx.json", self.json_sha256),
+        ]
+
+
+# The tested Voices, pinned to one commit of the repository. To change one, update the
+# revision and every sha256 together (Hugging Face shows them per file).
+VOICES_REVISION = "e9c8a39444359388adaa94255becb37a5a2b8e51"
+VOICES_URL = f"https://huggingface.co/rhasspy/piper-voices/resolve/{VOICES_REVISION}"
+VOICES = (
+    VoiceDownload(
+        "en_US-joe-medium",
+        "en/en_US/joe/medium",
+        "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+        "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56",
+        "dataset by OHF-Voice, CC0",
+    ),
+    VoiceDownload(
+        "fr_FR-upmc-medium",
+        "fr/fr_FR/upmc/medium",
+        "9abb3800c199148897a9ed64e100d224f3de83579f100044174ad19418f1786f",
+        "e8636ec15dfd5d72db37a02cb5320a20f2b8d339f2a0e4337da64c58a33a5868",
+        "speaker pierre, UPMC Pierre dataset (github.com/marytts/upmc-pierre-data), CC BY-SA 4.0",
+    ),
+    VoiceDownload(
+        "it_IT-riccardo-x_low",
+        "it/it_IT/riccardo/x_low",
+        "1368de15f123275a7ef951c9e5e30be0f58a032daa14a0da44037443c1d1d21b",
+        "146ab9c634afe524e9fb7530f2510df7a42fb1db56b52658ca1fb3d98001a62a",
+        "M-AILABS Speech Dataset (caito.de), BSD-style licence",
+    ),
+)
+
+# Phases that are mostly waiting for the network: their time is totalled apart.
+DOWNLOAD_PHASES = ("Packages", "Python", "Voices", "Prefetch")
+
+
 class Completed(NamedTuple):
     returncode: int
     stdout: str
@@ -108,6 +182,21 @@ class System(Protocol):
 
     def boot_id(self) -> str:
         """A text that changes at every boot."""
+        ...
+
+    def user(self) -> str:
+        """The name of the user running setup: the service runs as them."""
+        ...
+
+
+type DownloadProgress = Callable[[int, int], None]  # (bytes so far, bytes in all or 0)
+
+
+class Downloader(Protocol):
+    """Fetches a file over HTTPS. Real: ``adapters.download``."""
+
+    def download(self, url: str, target: Path, on_progress: DownloadProgress | None) -> None:
+        """Write what ``url`` serves to ``target``. Raises ``OSError`` on network failure."""
         ...
 
 
@@ -129,6 +218,7 @@ class Options:
     language: Language | None = None
     reconfigure: bool = False
     interactive: bool = True
+    uninstall: bool = False
     # Phases setup.sh ran before handing off, with their times: shown in the summary.
     bootstrap: tuple[tuple[str, float], ...] = ()
 
@@ -154,6 +244,13 @@ class Paths:
     example: Path  # config.example.toml, its starting point
     env_file: Path = ENV_FILE
     boot_config: Path = BOOT_CONFIG
+    service_file: Path = SERVICE_FILE
+    polkit_rule: Path = POLKIT_RULE
+    clone: Path = CLONE  # the service runs <clone>/.venv/bin/python
+
+    @property
+    def python(self) -> Path:
+        return self.clone / ".venv" / "bin" / "python"
 
 
 class PhaseFailed(Exception):
@@ -181,22 +278,48 @@ def setup(
     *,
     system: System,
     vision_for: VisionFactory,
+    downloader: Downloader,
+    pokeapi: PokeAPI,
     clock: Clock,
     terminal: Terminal,
     env: Mapping[str, str],
     started_at: str,
+    voices: Sequence[VoiceDownload] = VOICES,
 ) -> int:
-    """Run every phase in order; return ``OK``, ``FAILED`` or ``REBOOT_NEEDED``."""
-    data_dir = _load(paths.config if paths.config.exists() else paths.example).paths.data_dir
+    """Run every phase in order; return ``OK``, ``FAILED`` or ``REBOOT_NEEDED``.
+
+    With ``options.uninstall`` it removes what setup installed instead.
+    """
+    if options.uninstall:
+        return uninstall(options, paths, system=system, terminal=terminal)
+    data_dir = _data_dir(paths)
     data_dir.mkdir(parents=True, exist_ok=True)
     log = SetupLog(data_dir / LOG_NAME, terminal.out)
     log.note(f"=== setup started {started_at}: {options.retry_command()}")
-    run = _Run(options, paths, data_dir, system, vision_for, terminal, env, log)
+    run = _Run(
+        options,
+        paths,
+        data_dir,
+        log,
+        system=system,
+        vision_for=vision_for,
+        downloader=downloader,
+        pokeapi=pokeapi,
+        clock=clock,
+        terminal=terminal,
+        env=env,
+        voices=voices,
+    )
     phases: list[tuple[str, Callable[[], str]]] = [
         ("Interfaces", run.interfaces),
         ("Terms", run.terms),
         ("Settings", run.settings),
         ("Credentials", run.credentials),
+        ("Voices", run.download_voices),
+        ("Prefetch", run.prefetch),
+        ("Service", run.service),
+        ("Self-test", run.selftest),
+        ("Start", run.start),
     ]
     results = [PhaseResult(name, True, seconds, "setup.sh") for name, seconds in options.bootstrap]
     for index, (name, phase) in enumerate(phases):
@@ -228,7 +351,8 @@ def setup(
                 )
             return stop
     _summary(log, results, [])
-    log.say("Setup part 1 done: settings and credentials are in place.")
+    _credits(log, voices)
+    log.say("\nPress the button and point at a Pokémon")
     return OK
 
 
@@ -276,15 +400,27 @@ def _mark(result: PhaseResult) -> str:
 
 
 def _summary(log: SetupLog, results: list[PhaseResult], not_run: list[str]) -> None:
-    width = max(len(r.name) for r in results) if results else 0
-    width = max([width, *(len(n) for n in not_run)])
+    """Each phase with its time; download phases totalled apart from the rest."""
+    width = max([len("Downloads"), *(len(r.name) for r in results), *(len(n) for n in not_run)])
     log.say("\nSetup summary")
     for r in results:
-        log.say(f"  {_mark(r)} {r.name:<{width}}  {_duration(r.seconds):>7}")
+        tag = "  download" if r.name in DOWNLOAD_PHASES else ""
+        log.say(f"  {_mark(r)} {r.name:<{width}}  {_duration(r.seconds):>10}{tag}")
     for name in not_run:
-        log.say(f"  · {name:<{width}}  not run")
-    total = _duration(sum(r.seconds for r in results))
-    log.say(f"  {'Total':<{width + 2}}  {total:>7}")
+        log.say(f"  · {name:<{width}}  {'not run':>10}")
+    downloads = sum(r.seconds for r in results if r.name in DOWNLOAD_PHASES)
+    rest = sum(r.seconds for r in results) - downloads
+    log.say(f"  {'Total':<{width + 2}}  {_duration(rest):>10}  without downloads")
+    log.say(
+        f"  {'Downloads':<{width + 2}}  {_duration(downloads):>10}  {', '.join(DOWNLOAD_PHASES)}"
+    )
+
+
+def _credits(log: SetupLog, voices: Sequence[VoiceDownload]) -> None:
+    log.say("\nVoice credits. The Voices come from rhasspy/piper-voices on Hugging Face")
+    log.say("and speak through Piper (GPL-3.0, installed separately):")
+    for voice in voices:
+        log.say(f"  {voice.model}: {voice.credit}")
 
 
 def _duration(seconds: float) -> str:
@@ -302,20 +438,29 @@ class _Run:
         options: Options,
         paths: Paths,
         data_dir: Path,
+        log: SetupLog,
+        *,
         system: System,
         vision_for: VisionFactory,
+        downloader: Downloader,
+        pokeapi: PokeAPI,
+        clock: Clock,
         terminal: Terminal,
         env: Mapping[str, str],
-        log: SetupLog,
+        voices: Sequence[VoiceDownload],
     ) -> None:
         self.options = options
         self.paths = paths
         self.data_dir = data_dir
+        self.log = log
         self.system = system
         self.vision_for = vision_for
+        self.downloader = downloader
+        self.pokeapi = pokeapi
+        self.clock = clock
         self.terminal = terminal
         self.env = env
-        self.log = log
+        self.voices = voices
 
     # ── Interfaces ────────────────────────────────────────────────────────────
 
@@ -362,13 +507,7 @@ class _Run:
         return True
 
     def _sudo(self, argv: list[str], *, input: str | None = None) -> str:
-        done = self.system.run(["sudo", *argv], input=input)
-        if done.returncode == 127 or "command not found" in done.stderr:
-            raise PhaseFailed(f"{argv[0]} not found: setup runs on Raspberry Pi OS")
-        if done.returncode != 0:
-            last = (done.stderr.strip().splitlines() or [f"exit code {done.returncode}"])[-1]
-            raise PhaseFailed(f"sudo {' '.join(argv[:3])} failed: {last}")
-        return done.stdout
+        return _sudo(self.system, argv, input=input)
 
     # ── Terms ─────────────────────────────────────────────────────────────────
 
@@ -551,6 +690,150 @@ class _Run:
             return credential_problem(name, preset, None, type(e).__name__)
         return None
 
+    # ── Voices ────────────────────────────────────────────────────────────────
+
+    def download_voices(self) -> str:
+        folder = self.data_dir / VOICES_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        fetched = 0
+        for voice in self.voices:
+            for name, sha256 in voice.files():
+                target = folder / name
+                if target.exists() and file_sha256(target) == sha256:
+                    continue  # downloaded and verified before
+                fetched += self._download(f"{VOICES_URL}/{voice.folder}/{name}", target, sha256)
+        count = f"{len(self.voices)} Voices"
+        if not fetched:
+            return f"{count} already downloaded and verified"
+        return f"{count} verified; {_megabytes(fetched)} downloaded"
+
+    def _download(self, url: str, target: Path, sha256: str) -> int:
+        """Download to ``<name>.part``, check the sha256, then move it in place. Returns bytes."""
+        name = target.name
+        partial = target.with_name(f"{name}.part")
+        progress = _ByteProgress(self.terminal.out, name)
+        try:
+            self.downloader.download(url, partial, progress)
+        except OSError as e:
+            partial.unlink(missing_ok=True)
+            raise PhaseFailed(
+                f"could not download {name} ({type(e).__name__}): check the internet, then rerun"
+            ) from None
+        finally:
+            progress.clear()
+        got = file_sha256(partial)
+        if got != sha256:
+            partial.unlink()
+            raise PhaseFailed(
+                f"{name}: checksum mismatch (sha256 {got[:12]}…, expected {sha256[:12]}…): "
+                "the download is damaged or the file changed; rerun to download it again"
+            )
+        size = partial.stat().st_size
+        os.replace(partial, target)
+        self.log.say(f"  ✔ {name}: {_megabytes(size)}, sha256 verified")
+        return size
+
+    # ── Prefetch ──────────────────────────────────────────────────────────────
+
+    def prefetch(self) -> str:
+        version = dex_module.stored_version(self.data_dir)
+        if version == dex_module.SCHEMA_VERSION and dex_module.is_complete(self.data_dir):
+            return "Dex complete, kept"
+        if self._service_active():  # an upgrade: the old app must not read a Dex being rebuilt
+            self._sudo(["systemctl", "stop", SERVICE])
+            self.log.say(f"  {SERVICE} stopped until the Dex is complete")
+        if version is None:
+            how = "Dex filled"
+        elif version != dex_module.SCHEMA_VERSION:
+            how = f"Dex rebuilt (schema {version} → {dex_module.SCHEMA_VERSION})"
+        else:
+            how = "Dex resumed and completed"
+        bar = prefetch_module.ProgressBar(self.terminal.out)
+        species = 0
+
+        def progress(done: int, total: int) -> None:
+            nonlocal species
+            species = total
+            bar(done, total)
+
+        try:
+            prefetch_module.prefetch(self.pokeapi, self.data_dir, self.clock, on_progress=progress)
+        except OSError as e:
+            raise PhaseFailed(
+                f"PokeAPI stopped answering ({type(e).__name__}): rerun to resume where it stopped"
+            ) from None
+        return f"{how}: {species} Species"
+
+    # ── Service ───────────────────────────────────────────────────────────────
+
+    def service(self) -> str:
+        user = self.system.user()
+        done: list[str] = []
+        unit_changed = self._install(self.paths.service_file, service_unit(self.paths, user))
+        if unit_changed:
+            done.append(f"{SERVICE} written")
+        if self._install(self.paths.polkit_rule, polkit_rule(user)):
+            done.append("polkit rule written (power-off only)")
+        groups = self.system.run(["id", "-nG", user]).stdout.split()
+        missing = [group for group in GROUPS if group not in groups]
+        if missing:
+            self._sudo(["usermod", "-aG", ",".join(missing), user])
+            done.append(f"added to {', '.join(missing)}")
+        if unit_changed:
+            self._sudo(["systemctl", "daemon-reload"])
+        if self._systemctl("is-enabled") != "enabled":
+            self._sudo(["systemctl", "enable", SERVICE])
+            done.append("enabled at boot")
+        return "; ".join(done) if done else f"{SERVICE} and polkit rule already in place"
+
+    def _install(self, path: Path, text: str) -> bool:
+        """Write a root-owned file through sudo, unless it already holds ``text``."""
+        current = self.system.run(["sudo", "cat", str(path)])
+        if current.returncode == 0 and current.stdout == text:
+            return False
+        self._sudo(["tee", str(path)], input=text)
+        return True
+
+    def _systemctl(self, query: str) -> str:
+        """``is-active`` or ``is-enabled``, as one word (no sudo needed)."""
+        return self.system.run(["systemctl", query, SERVICE]).stdout.strip()
+
+    def _service_active(self) -> bool:
+        return self._systemctl("is-active") == "active"
+
+    # ── Self-test and Start ───────────────────────────────────────────────────
+
+    def selftest(self) -> str:
+        if self._service_active():  # the display and the button pin have only one user
+            self._sudo(["systemctl", "stop", SERVICE])
+        self.log.show("  Running the self-test (about a minute: each Voice loads and speaks)…")
+        # Through sudo -u: a fresh login, so groups added a moment ago already apply.
+        argv = [str(self.paths.python), "-m", "pokedex", "--config", str(self.paths.config)]
+        done = self.system.run(
+            ["sudo", "-u", self.system.user(), "--", *argv, "selftest", "--non-interactive"]
+        )
+        lines = done.stdout.strip().splitlines()
+        for line in lines:
+            self.log.say(f"  {line}")
+        if done.returncode != 0:
+            failed = [line[2:].partition(":")[0] for line in lines if line.startswith("✘ ")]
+            if failed:
+                raise PhaseFailed(f"✘ {', '.join(failed)}: see the lines above")
+            last = (done.stderr.strip().splitlines() or [f"exit code {done.returncode}"])[-1]
+            raise PhaseFailed(f"the self-test did not run: {last}")
+        return lines[-1].removeprefix("Self-test: ") if lines else "passed"
+
+    def start(self) -> str:
+        self._sudo(["systemctl", "restart", SERVICE])
+        self.clock.sleep(START_SETTLE_S)  # a crash at startup shows up within this
+        state = self._systemctl("is-active")
+        if state != "active":
+            raise PhaseFailed(
+                f"{SERVICE} is {state or 'not running'} after starting: "
+                "see why with journalctl -u pokedex -b"
+            )
+        return f"{SERVICE} started and active"
+
     def _need_interactive(self, flag: str) -> None:
         if not self.options.interactive:
             raise PhaseFailed(f"non-interactive: pass {flag}")
@@ -578,6 +861,154 @@ def credential_problem(
             return f"HTTP {status}: today's free allowance is used up; it resets at 00:00 UTC"
         return f"HTTP {status}: no credit left or too many requests; add prepaid credit"
     return f"HTTP {status}: unexpected answer from {host}"
+
+
+def uninstall(options: Options, paths: Paths, *, system: System, terminal: Terminal) -> int:
+    """Remove the service, the polkit rule, the env file and, if confirmed, the data directory.
+
+    Leaves apt packages, interfaces, groups and the clone. Writes no ``setup.log``:
+    it may be deleting the directory that holds it.
+    """
+    data_dir = _data_dir(paths)
+
+    def say(text: str) -> None:
+        terminal.out.write(text.replace(str(Path.home()), "~") + "\n")
+        terminal.out.flush()
+
+    def installed(path: Path) -> bool:
+        return system.run(["sudo", "cat", str(path)]).returncode == 0
+
+    say("── Uninstall")
+    try:
+        if installed(paths.service_file):
+            _sudo(system, ["systemctl", "disable", "--now", SERVICE])
+            _sudo(system, ["rm", "-f", str(paths.service_file)])
+            _sudo(system, ["systemctl", "daemon-reload"])
+            say(f"  ✔ {SERVICE} stopped and removed")
+        else:
+            say(f"  · no {SERVICE} installed")
+        if installed(paths.polkit_rule):
+            _sudo(system, ["rm", "-f", str(paths.polkit_rule)])
+            say("  ✔ polkit rule removed")
+        else:
+            say("  · no polkit rule installed")
+        if paths.env_file.exists():
+            paths.env_file.unlink()
+            try:
+                paths.env_file.parent.rmdir()  # only if nothing else is in it
+            except OSError:
+                pass
+            say(f"  ✔ {_home(paths.env_file)} removed")
+        else:
+            say(f"  · no {_home(paths.env_file)}")
+        if not data_dir.exists():
+            say(f"  · no {_home(data_dir)}")
+        elif not options.interactive:
+            say(f"  · {_home(data_dir)} kept (non-interactive): delete it with rm -r {data_dir}")
+        else:
+            say(f"{_home(data_dir)} holds the Dex, the Voices, the Reading cache and setup.log.")
+            if terminal.ask("Type yes to delete it: ").strip().lower() == "yes":
+                shutil.rmtree(data_dir)
+                say(f"  ✔ {_home(data_dir)} deleted")
+            else:
+                say(f"  · {_home(data_dir)} kept")
+    except PhaseFailed as e:
+        say(f"✘ Uninstall: {e}")
+        say("Fix the cause above, then run: ./setup.sh --uninstall")
+        return FAILED
+    except (KeyboardInterrupt, EOFError):
+        say("✘ Uninstall: interrupted. Run ./setup.sh --uninstall again to finish")
+        return FAILED
+    say("Uninstalled. Left in place: apt packages, interfaces, groups and this clone.")
+    return OK
+
+
+def service_unit(paths: Paths, user: str) -> str:
+    """``pokedex.service``: the Pokédex at boot, as ``user``, restarted if it crashes."""
+    return f"""\
+# diy-pokedex, written by setup.sh: rerun ./setup.sh instead of editing this file.
+[Unit]
+Description=diy-pokedex
+After=sound.target
+
+[Service]
+User={user}
+WorkingDirectory={paths.clone}
+EnvironmentFile={paths.env_file}
+ExecStart={paths.python} -m pokedex --config {paths.config} run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def polkit_rule(user: str) -> str:
+    """Lets ``user`` power off (also while someone is logged in over SSH), and nothing else."""
+    return f"""\
+// diy-pokedex, written by setup.sh: {user} may power the device off, nothing more.
+polkit.addRule(function (action, subject) {{
+    if (subject.user == "{user}" &&
+        (action.id == "org.freedesktop.login1.power-off" ||
+         action.id == "org.freedesktop.login1.power-off-multiple-sessions")) {{
+        return polkit.Result.YES;
+    }}
+}});
+"""
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+class _ByteProgress:
+    """``  en_US-joe-medium.onnx  12/60 MB`` on one terminal line, redrawn per megabyte."""
+
+    def __init__(self, out: TextIO, name: str) -> None:
+        self._out = out
+        self._name = name
+        self._shown = -1
+        self._width = 0
+
+    def __call__(self, done: int, total: int) -> None:
+        megabytes = done // 1_000_000
+        if megabytes == self._shown:
+            return
+        self._shown = megabytes
+        of = f"/{total // 1_000_000}" if total else ""
+        line = f"  {self._name}  {megabytes}{of} MB"
+        self._width = max(self._width, len(line))
+        self._out.write(f"\r{line}")
+        self._out.flush()
+
+    def clear(self) -> None:
+        if self._width:
+            self._out.write("\r" + " " * self._width + "\r")
+            self._out.flush()
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / 1_000_000:.1f} MB"
+
+
+def _sudo(system: System, argv: list[str], *, input: str | None = None) -> str:
+    """Run ``sudo <argv>``; a failure becomes ``PhaseFailed`` naming the command."""
+    done = system.run(["sudo", *argv], input=input)
+    if done.returncode == 127 or "command not found" in done.stderr:
+        raise PhaseFailed(f"{argv[0]} not found: setup runs on Raspberry Pi OS")
+    if done.returncode != 0:
+        last = (done.stderr.strip().splitlines() or [f"exit code {done.returncode}"])[-1]
+        raise PhaseFailed(f"sudo {' '.join(argv[:3])} failed: {last}")
+    return done.stdout
+
+
+def _data_dir(paths: Paths) -> Path:
+    return _load(paths.config if paths.config.exists() else paths.example).paths.data_dir
 
 
 def amplifier_config(text: str) -> str:

@@ -118,6 +118,8 @@ def setup(args: argparse.Namespace) -> int:
 
     from pokedex import setup as setup_module
     from pokedex.adapters.clock import MonotonicClock
+    from pokedex.adapters.download import HttpDownloader
+    from pokedex.adapters.pokeapi import HttpPokeAPI
     from pokedex.adapters.system import SubprocessSystem
     from pokedex.adapters.vision import HttpVision
 
@@ -127,6 +129,7 @@ def setup(args: argparse.Namespace) -> int:
         language=Language(args.language) if args.language else None,
         reconfigure=args.reconfigure,
         interactive=not args.non_interactive and sys.stdin.isatty(),
+        uninstall=args.uninstall,
         bootstrap=bootstrap_phases(os.environ.get(BOOTSTRAP_ENV, "")),
     )
     return setup_module.setup(
@@ -134,6 +137,8 @@ def setup(args: argparse.Namespace) -> int:
         setup_module.Paths(config=args.config, example=EXAMPLE_CONFIG),
         system=SubprocessSystem(),
         vision_for=HttpVision,
+        downloader=HttpDownloader(),
+        pokeapi=HttpPokeAPI(),
         clock=MonotonicClock(),
         terminal=setup_module.Terminal(ask=input, ask_secret=getpass.getpass, out=sys.stdout),
         env=os.environ,
@@ -221,6 +226,11 @@ def _parser() -> argparse.ArgumentParser:
         "--non-interactive",
         action="store_true",
         help="ask nothing: answers from flags, credentials from the environment",
+    )
+    setup_parser.add_argument(
+        "--uninstall",
+        action="store_true",
+        help="remove the service, polkit rule, env file and (if you agree) the data directory",
     )
     return parser
 

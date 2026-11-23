@@ -1,4 +1,4 @@
-"""Fakes of the nine ports, and of the System setup uses. Tests never touch real hardware.
+"""Fakes of the nine ports, and of what setup uses (System, Downloader). No real hardware.
 
 Fixtures are invented and code-generated: no Nintendo/TPC content, ever.
 """
@@ -15,7 +15,7 @@ from typing import Any
 from PIL import Image
 
 from pokedex.ports import AudioChunk, ButtonEdge, Ports
-from pokedex.setup import Completed
+from pokedex.setup import Completed, DownloadProgress
 
 WAIT_S = 5.0  # generous: only reached when a test is about to fail
 
@@ -337,10 +337,13 @@ class FakePorts:
 
 
 class FakeSystem:
-    """A Raspberry Pi as setup sees it: raspi-config interfaces, ``sudo cp``/``tee``, a boot id.
+    """A Raspberry Pi as setup sees it: raspi-config interfaces, root files written through
+    ``sudo tee``, systemd, groups, the self-test and a boot id.
 
     ``commands`` lists every command run. Put a command name in ``missing`` to
-    make it "not found". ``reboot()`` gives a new boot id.
+    make it "not found". ``reboot()`` gives a new boot id. ``selftest`` is what
+    the self-test command answers; ``crash_on_start`` makes the service fail
+    right after it starts.
     """
 
     def __init__(self, *, spi: bool = False, camera: bool = False) -> None:
@@ -348,6 +351,12 @@ class FakeSystem:
         self.commands: list[list[str]] = []
         self.missing: set[str] = set()
         self.boots = 1
+        self.groups = {"cloner", "sudo", *GROUPS_ON_A_FRESH_PI}
+        self.enabled = False
+        self.active = False
+        self.crash_on_start = False
+        self.selftest = Completed(0, "✔ Startup: 1.20 s (budget 5 s)\nSelf-test: 7/7 ✔\n", "")
+        self.selftest_while_active: list[bool] = []  # was the service up at each self-test?
 
     def run(self, argv: list[str], *, input: str | None = None) -> Completed:
         self.commands.append(argv)
@@ -366,6 +375,36 @@ class FakeSystem:
             case ["tee", target]:
                 Path(target).write_text(input or "")
                 return Completed(0, input or "", "")
+            case ["cat", target]:
+                if not Path(target).exists():
+                    return Completed(1, "", f"cat: {target}: No such file or directory")
+                return Completed(0, Path(target).read_text(), "")
+            case ["rm", "-f", target]:
+                Path(target).unlink(missing_ok=True)
+            case ["id", "-nG", "cloner"]:
+                return Completed(0, " ".join(sorted(self.groups)) + "\n", "")
+            case ["usermod", "-aG", groups, "cloner"]:
+                self.groups.update(groups.split(","))
+            case ["systemctl", "is-active", "pokedex.service"]:
+                state = "active" if self.active else "failed" if self.crash_on_start else "inactive"
+                return Completed(0 if self.active else 3, state + "\n", "")
+            case ["systemctl", "is-enabled", "pokedex.service"]:
+                state = "enabled" if self.enabled else "disabled"
+                return Completed(0 if self.enabled else 1, state + "\n", "")
+            case ["systemctl", "enable", "pokedex.service"]:
+                self.enabled = True
+            case ["systemctl", "disable", "--now", "pokedex.service"]:
+                self.enabled = self.active = False
+            case ["systemctl", "stop", "pokedex.service"]:
+                self.active = False
+            case ["systemctl", "restart", "pokedex.service"]:
+                self.active = not self.crash_on_start
+            case ["systemctl", "daemon-reload"]:
+                pass
+            case ["-u", "cloner", "--", _, "-m", "pokedex", "--config", _, "selftest", *flags]:
+                assert flags == ["--non-interactive"]
+                self.selftest_while_active.append(self.active)
+                return self.selftest
             case _:
                 raise AssertionError(f"unexpected command {argv}")
         return Completed(0, "", "")
@@ -373,9 +412,58 @@ class FakeSystem:
     def boot_id(self) -> str:
         return f"boot-{self.boots}"
 
+    def user(self) -> str:
+        return "cloner"
+
     def reboot(self) -> None:
         self.boots += 1
 
     def changes(self) -> list[list[str]]:
-        """The commands that changed something (everything but the ``get_`` queries)."""
-        return [c for c in self.commands if not any(a.startswith("get_") for a in c)]
+        """The commands that changed something (not the queries, nor the self-test)."""
+        queries = ("cat", "id", "is-active", "is-enabled", "selftest")
+        return [
+            c for c in self.commands if not any(a.startswith("get_") or a in queries for a in c)
+        ]
+
+
+# Raspberry Pi Imager puts the first user in these, among others.
+GROUPS_ON_A_FRESH_PI = ("gpio", "spi", "video", "audio")
+
+
+class FakeDownloader:
+    """Serves the invented files the test put in ``files``, by URL.
+
+    ``requests`` lists every URL asked for. Put a URL in ``drop_at`` to make it
+    fail like a dropped connection.
+    """
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.requests: list[str] = []
+        self.drop_at: str | None = None
+
+    def download(self, url: str, target: Path, on_progress: DownloadProgress | None) -> None:
+        self.requests.append(url)
+        if url == self.drop_at:
+            target.write_bytes(b"half a file")
+            raise ConnectionResetError(f"connection dropped at {url}")
+        data = self.files[url]
+        target.write_bytes(data)
+        if on_progress:
+            on_progress(len(data), len(data))
+
+
+class StepClock:
+    """A Clock whose ``sleep`` returns at once, moving time on: for code that runs to the
+    end in one thread, such as setup and Prefetch."""
+
+    def __init__(self, start: float = 1000.0) -> None:
+        self._now = start
+        self.slept: list[float] = []
+
+    def now(self) -> float:
+        return self._now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self._now += seconds
