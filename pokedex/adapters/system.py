@@ -1,9 +1,11 @@
-"""System adapter for setup: runs commands (``sudo raspi-config …``) and reads the boot id.
+"""System adapter for setup: runs commands (``sudo raspi-config …``), reads the boot id
+and the user name.
 
 Thin: setup decides what to run. ``sudo`` asks for a password on the terminal
 itself when it needs one, so capturing the output does not hide the prompt.
 """
 
+import getpass
 import subprocess
 from pathlib import Path
 
@@ -23,3 +25,6 @@ class SubprocessSystem:
 
     def boot_id(self) -> str:
         return BOOT_ID.read_text().strip()
+
+    def user(self) -> str:
+        return getpass.getuser()

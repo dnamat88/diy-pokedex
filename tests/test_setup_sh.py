@@ -109,7 +109,8 @@ def test_with_every_prerequisite_met_it_installs_the_missing_packages(bootstrap:
 def test_help_explains_the_flags_and_checks_nothing(bootstrap: Path) -> None:
     done = run(bootstrap, "--help", uid="0")
     assert done.returncode == 0
-    for flag in ("--accept-terms", "--preset", "--language", "--reconfigure", "--non-interactive"):
+    flags = ("--accept-terms", "--preset", "--language", "--reconfigure", "--non-interactive")
+    for flag in (*flags, "--uninstall"):
         assert flag in done.stdout
     assert done.stdout.startswith("diy-pokedex setup.")
 
@@ -145,3 +146,30 @@ chmod +x .venv/bin/pip .venv/bin/python
     ]
     handed = (bootstrap / "sudo.log").read_text().splitlines()[-1]
     assert "[Prerequisites=" in handed and " Packages=" in handed and " Python=" in handed
+
+
+def test_uninstall_hands_off_at_once_without_checks_or_packages(bootstrap: Path) -> None:
+    venv_bin = bootstrap / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").write_text(f'#!{BASH}\necho "python $*" >> "$FAKE_LOG"\n')
+    (venv_bin / "python").chmod(0o755)
+
+    done = run(bootstrap, "--uninstall", internet="1", arch="armhf")  # checks would fail
+
+    assert done.returncode == 0
+    assert (bootstrap / "sudo.log").read_text().splitlines() == [
+        "python -m pokedex setup --uninstall"
+    ]
+    assert "Prerequisites" not in done.stdout
+
+
+def test_uninstall_without_a_venv_says_nothing_was_installed(bootstrap: Path) -> None:
+    done = run(bootstrap, "--uninstall")
+    assert done.returncode == 1
+    assert "✘ Uninstall: no .venv here" in done.stderr
+
+
+def test_uninstall_refuses_root(bootstrap: Path) -> None:
+    done = run(bootstrap, "--uninstall", uid="0")
+    assert done.returncode == 1
+    assert "not as root" in done.stderr
