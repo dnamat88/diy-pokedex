@@ -65,3 +65,8 @@ def test_every_scan_failure_cause_has_a_troubleshooting_row(cause):
     assert any(shown in row for row in rows), (
         f'README troubleshooting has no row for the "!" cause {cause} ("{shown}")'
     )
+
+
+@pytest.mark.parametrize("voice", [voice.model for voice in setup.VOICES])
+def test_every_pinned_voice_is_credited(voice):
+    assert voice in (ROOT / "CREDITS.md").read_text(), f"CREDITS.md does not credit {voice}"
