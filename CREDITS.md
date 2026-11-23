@@ -35,7 +35,7 @@ Exact versions are pinned, with hashes, in `requirements.lock`.
 
 | Component | What it is | Licence | What it asks |
 |---|---|---|---|
-| [PokeAPI](https://pokeapi.co) | The free web service that setup downloads names, descriptions and artwork from (the Prefetch) | PokeAPI's code is open source; **the Pokémon content it serves is not licensed to anyone**: it is the property of Nintendo, Creatures Inc., GAME FREAK Inc. and The Pokémon Company | Its [fair use policy](https://pokeapi.co/docs/v2#fairuse): cache what you download (the device does), keep requests modest (setup paces them) |
+| [PokeAPI](https://pokeapi.co) | The free web service that setup downloads names, Descriptions and Artwork from (the Prefetch) | PokeAPI's own code: [BSD-3-Clause](https://github.com/PokeAPI/pokeapi/blob/master/LICENSE.md), © Paul Hallett and PokéAPI contributors. **The Pokémon content it serves is not licensed to anyone**: it is the property of Nintendo, Creatures Inc., GAME FREAK Inc. and The Pokémon Company | The BSD licence asks anyone who redistributes PokeAPI's code to keep its copyright notice and disclaimer, and not to use PokeAPI's name to endorse their product without permission; this project only calls the web service and ships none of its code. Its [fair use policy](https://pokeapi.co/docs/v2#fairuse): cache what you download (the device does), keep requests modest (setup paces them) |
 
 Nothing from PokeAPI is stored in this repository: it is downloaded onto your device, for your private use. See the disclaimer in the [README](README.md#credits--legal).
 
@@ -43,7 +43,7 @@ Nothing from PokeAPI is stored in this repository: it is downloaded onto your de
 
 Neither model is downloaded: each runs on its provider's servers, used through your own API account and under that provider's terms (see the README, [Before you build](README.md#before-you-build)).
 
-| Preset | Model | Provider |
-|---|---|---|
-| Free | `@cf/google/gemma-4-26b-a4b-it` (Gemma 4, by Google) | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) |
-| Paid | `gpt-5-mini` | [OpenAI](https://platform.openai.com) |
+| Preset | Model | Provider | Model licence and terms |
+|---|---|---|---|
+| Free | `@cf/google/gemma-4-26b-a4b-it` (Gemma 4, by Google) | [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) | Gemma 4 is under the [Apache License 2.0](https://gemma.ai/resources/apache-2/) (the licence Cloudflare's [model page](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) links to). Using it on Cloudflare: [Cloudflare's terms](https://www.cloudflare.com/terms/) and its [service-specific terms](https://www.cloudflare.com/service-specific-terms-overview/) |
+| Paid | `gpt-5-mini` | [OpenAI](https://platform.openai.com) | No public licence: the model is used only as a service, under the [OpenAI Services Agreement](https://openai.com/policies/services-agreement/) (it governs API use; minors only with a parent's or guardian's consent) and the [OpenAI usage policies](https://openai.com/policies/usage-policies/) |
