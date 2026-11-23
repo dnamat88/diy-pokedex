@@ -163,6 +163,20 @@ VOICES = (
     ),
 )
 
+# The phases this command runs, in order (setup.sh runs Prerequisites, Packages and
+# Python before it). The README has a troubleshooting row for each: tests/test_docs.py.
+PHASES = (
+    "Interfaces",
+    "Terms",
+    "Settings",
+    "Credentials",
+    "Voices",
+    "Prefetch",
+    "Service",
+    "Self-test",
+    "Start",
+)
+
 # Phases that are mostly waiting for the network: their time is totalled apart.
 DOWNLOAD_PHASES = ("Packages", "Python", "Voices", "Prefetch")
 
@@ -310,17 +324,18 @@ def setup(
         env=env,
         voices=voices,
     )
-    phases: list[tuple[str, Callable[[], str]]] = [
-        ("Interfaces", run.interfaces),
-        ("Terms", run.terms),
-        ("Settings", run.settings),
-        ("Credentials", run.credentials),
-        ("Voices", run.download_voices),
-        ("Prefetch", run.prefetch),
-        ("Service", run.service),
-        ("Self-test", run.selftest),
-        ("Start", run.start),
-    ]
+    steps = (
+        run.interfaces,
+        run.terms,
+        run.settings,
+        run.credentials,
+        run.download_voices,
+        run.prefetch,
+        run.service,
+        run.selftest,
+        run.start,
+    )
+    phases: list[tuple[str, Callable[[], str]]] = list(zip(PHASES, steps, strict=True))
     results = [PhaseResult(name, True, seconds, "setup.sh") for name, seconds in options.bootstrap]
     for index, (name, phase) in enumerate(phases):
         log.say(f"\n── {name}")
