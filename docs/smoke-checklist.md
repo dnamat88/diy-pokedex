@@ -1,0 +1,64 @@
+# Smoke checklist
+
+The physical check on the real device, which the automated tests cannot do. Run it:
+
+- **before each release**: all sections;
+- **after a PR that touches real adapters, setup or the service** (`pokedex/adapters/`, `pokedex/setup.py`, `setup.sh`, the service unit): sections 2–5, on the PR's branch, installed with `scripts/deploy-pi <branch>`.
+
+Copy the list into the PR or release notes and tick it. Write down the measured numbers. Never attach photos of a Card, Artwork or people: only the test screen or the No match screen.
+
+## 1. Fresh install, timed (release only)
+
+- [ ] Back up anything on the SD card you want to keep, then flash it fresh: Raspberry Pi OS Lite (64-bit) with Raspberry Pi Imager.
+- [ ] Follow the [README](../README.md) **word for word**, from [Install](../README.md#install). Note every step that is unclear, wrong or out of date, and fix the README.
+- [ ] Time it. Setup's summary shows the time of each phase, with the download phases (Packages, Python, Voices, Prefetch) totalled apart. **Budget: under 30 minutes** for everything else plus the time spent answering questions.
+- [ ] The first run stops at Interfaces with "Reboot needed"; after `sudo reboot` the rerun continues.
+- [ ] Setup ends with every phase ✔ and "Press the button and point at a Pokémon", and prints the Voice credits.
+- [ ] Re-check the credential steps for **both** presets on the providers' websites; update the steps and every "checked on" date in the README. Restate or resolve the open doubts (Cloudflare payment card, OpenAI sign-up).
+- [ ] Check the gpt-5-mini price on OpenAI's pricing page and the Workers AI allowance on Cloudflare's; update the README if they changed.
+- [ ] Record how many Neurons one Scan uses (Cloudflare dashboard → Workers AI) and update the README's free Scans per day with the observed figure.
+
+## 2. Setup behaviour
+
+- [ ] `./setup.sh` again: every phase is skipped (already done) and the service is still active.
+- [ ] `./setup.sh --reconfigure`: switching preset and Language works; the new credentials are checked with one call.
+- [ ] A wrong key at the credentials question names the cause (key, Account ID, quota or network) and asks again.
+- [ ] `~/.local/share/pokedex/setup.log` contains no token, key or Account ID (search it for the first characters of each).
+- [ ] `ls -l ~/.config/pokedex/env` shows mode `-rw-------` (600).
+- [ ] (Release) Interrupt the Prefetch with Ctrl-C, rerun: it resumes, it does not start over.
+
+## 3. Self-test
+
+With the service stopped (`sudo systemctl stop pokedex`), run `.venv/bin/python -m pokedex selftest`:
+
+- [ ] **Startup** ✔ under 5 s from service start to the first screen. Write down the time.
+- [ ] **Screen**: the test pattern is the right way up, with true colours (not a negative).
+- [ ] **Camera** ✔.
+- [ ] **Voice** en, fr, it: one sentence each, clearly audible, male voice.
+- [ ] **Button**: Press, Hold and Long hold are each reported once, at the right time.
+
+Then `sudo systemctl start pokedex`.
+
+## 4. Using the device
+
+- [ ] After a reboot, "Starting…" and "Recognition by AI (online)" appear within 5 s of the service starting, then Idle.
+- [ ] **Press** on a known toy or card: "Hold still…", "Looking…", then its Card; the Description is read aloud.
+- [ ] **Press during a Reading** stops it and starts a new Scan. A Press during "Looking…" is ignored.
+- [ ] Pointing at something that is not a Pokémon gives "?" and "No Pokémon found"; it returns to Idle after 10 s.
+- [ ] **Hold** (1–4 s): "Release for <Language>" while held; on release a toast with the new Language; the Card re-renders and the Reading restarts in that Language. The top bar chip shows "…" while the Voice loads.
+- [ ] A Reading heard before starts at once.
+- [ ] Wi-Fi off (unplug the router or `sudo nmcli radio wifi off`), Press: "!" and "No Wi-Fi", back to Idle after 10 s. Wi-Fi back on.
+- [ ] **Long hold**: the red bar counts down; at 4 s "Turning off…", then black; the Pi powers off (the green LED stops blinking).
+- [ ] Power on again: it boots straight into the Pokédex.
+- [ ] `journalctl -u pokedex -b` shows no API key, Account ID or model output beyond the Species name.
+
+## 5. Upgrade and uninstall (release only)
+
+- [ ] On a device with the previous release: `git pull && ./setup.sh`. The service restarts; the Reading cache is kept; the Dex is rebuilt only if its schema changed.
+- [ ] `./setup.sh --uninstall`: the service, polkit rule and env file are gone; it asks before deleting `~/.local/share/pokedex`.
+
+## 6. Opt-in live tests (release only)
+
+On a PC with the credentials in the environment (never in a file in the repo):
+
+- [ ] `.venv/bin/pytest -m live`: real Vision presets, PokeAPI and Piper Voices all pass.
