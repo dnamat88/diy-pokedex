@@ -1,7 +1,8 @@
-"""Docs test: the README troubleshooting tables cover everything that can go wrong.
+"""Docs test: the README covers every setup phase and everything that can go wrong.
 
 Each Scan failure cause and each setup phase is read from the code, so a new
-cause or phase without a README row fails this test.
+cause or phase without a README row, or a phase missing from the install
+steps, fails this test.
 """
 
 import re
@@ -56,6 +57,20 @@ def test_setup_phases_are_read_from_the_code():
 def test_every_setup_phase_has_a_troubleshooting_row(phase):
     rows = _first_cells(_section(README.read_text(), "When setup stops with ✘"))
     assert phase in rows, f"README troubleshooting has no row for setup phase {phase}"
+
+
+def _bold_in_numbered_list(section: str) -> list[str]:
+    """Every **bold** word of the numbered list items in a section, in order."""
+    items = [line for line in section.splitlines() if re.match(r"\d+\. ", line)]
+    return [bold for item in items for bold in re.findall(r"\*\*(.+?)\*\*", item)]
+
+
+def test_install_steps_name_every_setup_phase_in_order():
+    named = _bold_in_numbered_list(_section(README.read_text(), "4. Get the code and run setup"))
+    phases = _setup_phases()
+    assert [name for name in named if name in phases] == phases, (
+        "README install steps must name every setup phase in bold, in the order setup runs them"
+    )
 
 
 @pytest.mark.parametrize("cause", list(Cause))
