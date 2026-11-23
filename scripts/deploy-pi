@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Deploy a branch to the maintainer's device, so every device trial maps to an
+# exact commit:
+#
+#   scripts/deploy-pi <branch> [setup flags...]
+#
+# It pushes <branch> to origin, then over SSH, in the device's clone, runs
+# `git fetch`, `git checkout --detach origin/<branch>` and `./setup.sh` with any
+# extra flags, and exits with setup's exit code. Rollback: scripts/deploy-pi main
+#
+# POKEDEX_HOST  the SSH alias from your own ~/.ssh/config (default: pokedex);
+#               the repo never holds an address, user name or key
+# POKEDEX_DIR   the clone on the device, relative to its home (default: diy-pokedex)
+#
+# Code travels only through git, never rsync: secrets stay in the device's env
+# file, and the Dex and Reading cache live outside the clone, so neither is touched.
+
+set -euo pipefail
+
+if [[ $# -lt 1 || $1 == -h || $1 == --help ]]; then
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+    [[ $# -ge 1 ]] && exit 0 || exit 2
+fi
+
+branch=$1
+shift
+host=${POKEDEX_HOST:-pokedex}
+dir=${POKEDEX_DIR:-diy-pokedex}
+cd "$(dirname "$0")/.."
+
+fail() {
+    echo "✘ Deploy: $*" >&2
+    exit 1
+}
+
+git check-ref-format --branch "$branch" > /dev/null 2>&1 || fail "'$branch' is not a branch name"
+git rev-parse --verify --quiet "refs/heads/$branch" > /dev/null || fail "no local branch '$branch'"
+git push origin "$branch" || fail "git push of '$branch' failed"
+commit=$(git rev-parse "refs/heads/$branch")
+
+# The device checks that origin/<branch> is the commit just pushed, then runs setup.
+setup_args=""
+[[ $# -eq 0 ]] || printf -v setup_args ' %q' "$@"
+mismatch="echo '✘ Deploy: the device checked out a different commit than the one pushed' >&2"
+remote="cd $(printf %q "$dir")"
+remote+=" && git fetch origin"
+remote+=" && git checkout --quiet --detach $(printf %q "origin/$branch")"
+remote+=" && { [ \"\$(git rev-parse HEAD)\" = $commit ] || { $mismatch; exit 1; }; }"
+remote+=" && ./setup.sh$setup_args"
+
+# A terminal on the device only when we have one: setup may ask questions.
+tty=()
+[[ -t 0 ]] && tty=(-t)
+
+echo "Deploying $branch (${commit:0:7}) to $host"
+status=0
+ssh "${tty[@]}" "$host" "$remote" || status=$?
+
+if [[ $status -eq 255 ]]; then
+    fail "cannot reach '$host': define it as an alias in ~/.ssh/config or set POKEDEX_HOST"
+elif [[ $status -ne 0 ]]; then
+    echo "✘ Deploy: $branch (${commit:0:7}) is on $host, but setup exited with $status" >&2
+    exit "$status"
+fi
+echo "✔ Deployed $branch (${commit:0:7}) to $host"
