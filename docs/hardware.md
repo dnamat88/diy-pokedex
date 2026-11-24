@@ -11,14 +11,16 @@ Buy them wherever you like: they are listed by generic spec, not by shop. Prices
 | Raspberry Pi 3B+ | The reference board. 1 GB RAM (memory) is enough | 40 EUR |
 | microSD card | 16 GB or more, "A1" speed class or better | 8 EUR |
 | Power supply | 5 V, at least 2.5 A, micro-USB (the official Pi 3 supply is a safe pick) | 10 EUR |
-| Pi camera | Raspberry Pi Camera Module (v2 or v3) or a compatible one with a ribbon cable for the CSI camera port | 15–30 EUR |
+| Pi camera | Raspberry Pi Camera Module 3 (a v2 or a compatible one also works), with the ribbon cable for the CSI camera port | 15–30 EUR |
 | Display | ST7789 SPI display, 2-inch IPS, 320×240, with pins labelled GND, VCC, SCL, SDA, RES, DC, CS, BL. A 240×240 ST7789 also works with a one-line config change | 10–15 EUR |
-| Amplifier | I2S mono amplifier breakout board, MAX98357A | 5 EUR |
-| Speaker | Small speaker, 4–8 Ω (ohm), about 3 W | 3 EUR |
-| Push button | One momentary push button (it springs back when released), any size | 1 EUR |
-| Wires | Female-to-female jumper wires (about 20), or a soldering iron and hook-up wire | 5 EUR |
+| Amplifier | I2S class-D mono amplifier breakout board, MAX98357A, about 3 W | 5–8 EUR |
+| Speaker | Small enclosed speaker (in its own box, so it sounds fuller), 4 Ω (ohm), about 3 W, around 70 mm long | 3–8 EUR |
+| Push button | One momentary push button (it springs back when released). A 12×12 mm tactile switch with a cap is easy to press; they are often sold in packs | 1–8 EUR |
+| Wires | Female-to-female jumper wires, 10–20 cm (sold as a 40-wire ribbon you can peel apart), or a soldering iron and hook-up wire | 5 EUR |
 
-Total: about 100 EUR, less if you already have a Pi.
+Total: about 100–120 EUR, less if you already have a Pi. A Pi 3B+ "starter kit" (board, power supply and microSD card in one box) can cost less than the three parts bought apart: check it includes a 2.5 A supply.
+
+**A 4-leg button?** Most tactile switches have four legs, joined inside in two pairs. Use two legs on **opposite corners** (diagonally): they are always on different sides of the switch, so the button connects them only while pressed.
 
 **Optional:**
 
