@@ -1,0 +1,185 @@
+"""The Preview: what the camera sees, live under Idle (#68).
+
+Pictures are code-generated gradients, never real photos.
+"""
+
+import json
+from dataclasses import replace
+
+import pytest
+from PIL import Image
+
+from pokedex.config import CameraConfig, Config
+from pokedex.device import Render, ScanFailed, State, Tick, step
+from pokedex.dex import Dex
+from pokedex.gestures import HoldProgress
+from pokedex.language import Language
+from pokedex.recognition import Cause
+from pokedex.screens import (
+    SIZE,
+    Idle,
+    ScanFailureMessage,
+    ScanInProgress,
+    ScanStep,
+    preview_from_yuv420,
+)
+from tests.conftest import Golden
+from tests.dex_fixtures import MOSSLING
+from tests.fakes import FakePorts
+from tests.harness import IDLE, boot_to_idle, press, running
+
+MOSSLING_REPLY = json.dumps(
+    {"species": "Mossling", "form": None, "confidence": 0.93, "dex_number": MOSSLING}
+)
+# After Starting up and Idle (see harness): "Hold still…", "Looking…", the Card while its
+# Reading plays, the Card once it is over.
+HOLD_STILL, CARD = IDLE + 1, IDLE + 4
+
+
+def picture() -> Image.Image:
+    """A busy, bright picture: the worst case for reading text over it."""
+    across = Image.linear_gradient("L").rotate(90).resize((SIZE, SIZE))
+    down = Image.linear_gradient("L").resize((SIZE, SIZE))
+    return Image.merge("RGB", (across, down, Image.new("L", (SIZE, SIZE), 230)))
+
+
+@pytest.mark.parametrize("language", list(Language))
+def test_idle_shows_what_the_camera_sees_under_the_reticle(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden, language: Language
+) -> None:
+    with running(config, fakes, dex, boot=language):
+        boot_to_idle(fakes)
+
+        fakes.clock.advance(config.timing.tick_s)  # a Tick asks for a picture
+        fakes.camera.wait_for_previews(1)
+        fakes.camera.give_preview(picture())
+
+        # The picture, with the reticle, "Point at a Pokémon", the bar and the footer
+        # still readable over it.
+        golden(fakes.display.wait_for(IDLE + 2)[IDLE + 1], f"idle_preview-{language}")
+
+
+def test_pictures_come_no_faster_than_preview_fps(
+    config: Config, fakes: FakePorts, dex: Dex
+) -> None:
+    for _ in range(100):
+        fakes.camera.give_preview(picture())
+    seconds = 3.0
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        for _ in range(round(seconds / config.timing.tick_s)):
+            fakes.clock.advance(config.timing.tick_s)
+        fakes.camera.wait_for_previews(2)  # it keeps going
+    assert fakes.camera.previews <= seconds * config.camera.preview_fps + 1
+
+
+def test_a_picture_that_arrives_once_a_scan_started_is_not_drawn(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
+) -> None:
+    fakes.vision.replies.append(MOSSLING_REPLY)
+    fakes.camera.capturing.close()
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        fakes.clock.advance(config.timing.tick_s)
+        fakes.camera.wait_for_previews(1)
+
+        press(fakes)
+        fakes.display.wait_for(HOLD_STILL + 1)
+        fakes.camera.give_preview(picture())  # too late: "Hold still…" is on screen
+        fakes.camera.capturing.open()
+        fakes.display.wait_for(CARD + 1)
+
+        # The Card stays a minute: the Preview is not asked for under it.
+        for _ in range(60):
+            fakes.clock.advance(1.0)
+        shown = list(fakes.display.shown)
+    assert len(shown) == CARD + 1
+    golden(shown[CARD], "card-en")
+    assert fakes.camera.previews == 1
+
+
+def test_preview_fps_0_turns_the_preview_off(config: Config, fakes: FakePorts, dex: Dex) -> None:
+    config = replace(config, camera=CameraConfig(preview_fps=0))
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        for _ in range(20):
+            fakes.clock.advance(config.timing.tick_s)
+    assert fakes.camera.previews == 0
+    assert len(fakes.display.shown) == IDLE + 1
+
+
+def test_a_camera_that_fails_a_preview_leaves_idle_plain_and_scans_still_work(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
+) -> None:
+    fakes.vision.replies.append(MOSSLING_REPLY)
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        fakes.clock.advance(config.timing.tick_s)
+        fakes.camera.wait_for_previews(1)
+        fakes.camera.give_preview(RuntimeError("no lores stream"))
+        for _ in range(20):
+            fakes.clock.advance(config.timing.tick_s)
+
+        press(fakes)
+        golden(fakes.display.wait_for(CARD + 1)[CARD], "card-en")
+    assert fakes.camera.previews == 1
+
+
+# ---- Device: when the Preview shows ----
+
+
+def on(screen: object, **changes: object) -> State:
+    state = State(
+        Idle(),
+        Language.EN,
+        now=1000.0,
+        message_timeout_s=10.0,
+        toast_s=1.5,
+        turning_off_s=1.0,
+        scan_id=1,
+    )
+    return replace(state, screen=screen, **changes)
+
+
+def test_the_preview_shows_under_idle_with_no_overlay() -> None:
+    state = on(ScanFailureMessage(Cause.CAMERA), message_until=1010.0)
+
+    state, [render] = step(state, Tick(1010.0))  # the message gives way to Idle
+    assert render == Render(Idle(), Language.EN, preview=True)
+
+    _, [render] = step(state, HoldProgress(1.2, 0.1))  # the Hold overlay covers it
+    assert not render.preview
+
+
+def test_the_preview_does_not_show_during_a_scan_or_its_outcome() -> None:
+    state, [render] = step(on(ScanInProgress(ScanStep.CAPTURE)), ScanFailed(1, Cause.CAMERA))
+    assert render.screen == ScanFailureMessage(Cause.CAMERA)
+    assert not render.preview
+
+
+# ---- the picture from the camera's YUV420 stream ----
+
+
+def yuv420(image: Image.Image) -> bytes:
+    """``image`` as the camera's lores stream gives it: Y, then U and V at half size."""
+    y, u, v = image.convert("YCbCr").split()
+    half = (image.width // 2, image.height // 2)
+    return y.tobytes() + u.resize(half).tobytes() + v.resize(half).tobytes()
+
+
+def test_a_yuv420_picture_becomes_its_centre_square_in_rgb() -> None:
+    # 320×240, red on the left and right 40 columns, green in the middle 240.
+    source = Image.new("RGB", (320, 240), (220, 30, 30))
+    source.paste((30, 200, 60), (40, 0, 280, 240))
+
+    shown = preview_from_yuv420(yuv420(source), 320, 240)
+
+    assert shown.size == (SIZE, SIZE) and shown.mode == "RGB"
+    for x in (5, SIZE // 2, SIZE - 6):  # the red sides are cropped away
+        pixel = shown.getpixel((x, 120))
+        assert all(abs(a - b) <= 6 for a, b in zip(pixel, (30, 200, 60), strict=True))
+
+
+def test_a_yuv420_picture_of_the_wrong_length_is_refused() -> None:
+    with pytest.raises(ValueError, match="320×240"):
+        preview_from_yuv420(bytes(100), 320, 240)

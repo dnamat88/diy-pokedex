@@ -42,6 +42,7 @@ Then `sudo systemctl start pokedex`.
 ## 4. Using the device
 
 - [ ] After a reboot, "Starting…" and "Recognition by AI (online)" appear within 5 s of the service starting, then Idle.
+- [ ] Idle shows the Preview: what the camera sees, the right way up, smooth (about 10 pictures a second), with the ring, "Point at a Pokémon" and the footer readable over it. A Press answers as fast as with the Preview off.
 - [ ] **Press** on a known toy or trading card: "Hold still…", "Looking…", then its Card; the Description is read aloud.
 - [ ] **Press during a Reading** stops it and starts a new Scan. A Press during "Looking…" is ignored.
 - [ ] Pointing at something that is not a Pokémon gives "?" and "No Pokémon found"; it returns to Idle after 10 s.

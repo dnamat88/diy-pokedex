@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
+from PIL import Image
 
 from pokedex.config import Config
 from pokedex.ports import ButtonEdge, Ports
@@ -42,6 +43,7 @@ class ScriptedButton:
 @pytest.fixture
 def ports(fakes: FakePorts) -> Ports:
     fakes.camera.report_ready()  # the fake camera starts at once
+    fakes.camera.give_preview(Image.new("RGB", (240, 240), "#4a7bd0"))  # and has a picture
     fakes.synth.loading.open()  # and Voices load at once
     return replace(fakes.ports(), clock=SteppingClock())
 

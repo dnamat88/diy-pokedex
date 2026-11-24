@@ -32,6 +32,7 @@ A word with a capital letter, such as Scan, Frame, Card, Entry or Voice, has one
 The device does not recognise Pokémon by itself. At every Scan (one Press of the button) it takes **one photo**, called a Frame, and sends it over the internet to an online AI (artificial intelligence) service, which answers with the name of the Pokémon it sees. The boot screen says so: "Recognition by AI (online)".
 
 - The Frame leaves your home. Point the camera at the toy or trading card, not at people or private things.
+- Before you press, the screen shows what the camera sees (the Preview). Those pictures stay on the device: they are not sent, saved or looked at by the AI.
 - Without Wi-Fi the device cannot recognise anything. It shows "!" and "No Wi-Fi".
 - Everything else works offline: the Entries (names, Descriptions and Artwork) are downloaded once during setup, and the speech is made on the device by Piper (a text-to-speech program) with one Voice per Language.
 
@@ -190,6 +191,8 @@ The device has one button. How long you hold it decides what happens:
 | Press and let go (under 1 second) | **Press** | Scans what the camera sees. The screen says "Hold still…" while it takes the Frame, then "Looking…". |
 | Hold 1 to 4 seconds, then let go | **Hold** | Switches the Language: English → French → Italian → English. While you hold, the screen says which Language you get if you let go now. |
 | Keep holding until 4 seconds | **Long hold** | Turns the device off. A red bar counts down while you hold. Wait for the black screen before you unplug it. |
+
+Before you press, the start screen shows what the camera sees, about 10 times a second, under a green ring: this is the **Preview**. Put the Pokémon inside the ring, then press. To turn the Preview off (on a slower Pi, for example), set `preview_fps = 0` under `[camera]` in `config.toml` and restart the device.
 
 What you see after a Scan:
 

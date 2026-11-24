@@ -95,3 +95,17 @@ def test_with_choices_refuses_a_file_without_the_line_or_an_unknown_preset() -> 
     text = (ROOT / "config.example.toml").read_text()
     with pytest.raises(ConfigError, match="recognition.preset"):
         config.with_choices(text, preset="cheap", boot=Language.EN)
+
+
+def test_a_config_without_camera_gets_the_default_preview() -> None:
+    raw = example()
+    del raw["camera"]  # a config.toml from before the Preview; setup keeps it
+    assert config.parse(raw).camera.preview_fps == 10.0
+
+
+@pytest.mark.parametrize("fps", [-1, 21])
+def test_preview_fps_out_of_range_is_rejected(fps: int) -> None:
+    raw = example()
+    raw["camera"]["preview_fps"] = fps
+    with pytest.raises(ConfigError, match="camera.preview_fps"):
+        config.parse(raw)

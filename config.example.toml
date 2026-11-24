@@ -64,6 +64,12 @@ backlight_pin = 24  # not 18: the I2S amplifier uses 18, 19 and 21
 [audio]
 device = "default"  # ALSA device name
 
+[camera]
+# The Preview: what the camera sees, live on the Idle screen, this many pictures
+# per second. 0 turns it off (Idle then shows only the reticle). Up to 20; more
+# costs CPU (it pauses while a Card is read aloud). Leaving the table out means 10.
+preview_fps = 10
+
 [timing]
 tick_s = 0.05            # how often the runtime posts Tick(now)
 message_timeout_s = 10.0  # No match and Scan failure return to Idle after this

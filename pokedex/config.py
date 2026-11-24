@@ -14,6 +14,9 @@ from typing import Any
 
 from pokedex.language import Language
 
+# The panel takes about 30 ms per picture on a Pi 3B+; more than this only queues up.
+MAX_PREVIEW_FPS = 20
+
 
 class ConfigError(ValueError):
     """``config.toml`` is missing a setting, has an unknown one, or a bad value."""
@@ -92,6 +95,11 @@ class AudioConfig:
 
 
 @dataclass(frozen=True)
+class CameraConfig:
+    preview_fps: float = 10.0  # Preview pictures per second on Idle; 0 turns the Preview off
+
+
+@dataclass(frozen=True)
 class TimingConfig:
     tick_s: float
     message_timeout_s: float
@@ -110,6 +118,7 @@ class Config:
     display: DisplayConfig
     audio: AudioConfig
     timing: TimingConfig
+    camera: CameraConfig = CameraConfig()
 
 
 def load(path: Path) -> Config:
@@ -173,6 +182,8 @@ def parse(raw: dict[str, Any]) -> Config:
         display=_flat(DisplayConfig, t.table("display")),
         audio=_flat(AudioConfig, t.table("audio")),
         timing=_flat(TimingConfig, t.table("timing")),
+        # Optional: a config.toml from before the Preview has no [camera] (setup keeps it).
+        camera=_flat(CameraConfig, t.table("camera")) if "camera" in t.keys() else CameraConfig(),
     )
     for table in (t, lang, voices, rec, presets):
         table.reject_unknown()
@@ -191,6 +202,8 @@ def _check(config: Config) -> None:
         )
     if not 0 < config.gestures.hold_s < config.gestures.long_hold_s:
         raise ConfigError("gestures: need 0 < hold_s < long_hold_s")
+    if not 0 <= config.camera.preview_fps <= MAX_PREVIEW_FPS:
+        raise ConfigError(f"camera.preview_fps: need 0 (off) to {MAX_PREVIEW_FPS}")
 
 
 def _language(code: str) -> Language:

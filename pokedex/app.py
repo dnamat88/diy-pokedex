@@ -14,6 +14,18 @@ Ticks that queue up back to back while one is drawn are handled as the last
 of them: every Tick rule is "now has passed X", so the earlier ones add
 nothing, and skipping them keeps a button edge from waiting behind a backlog
 of stale frames. Every other item is handled, in order.
+
+The Preview bypasses Device: its pictures are not events. Device only says,
+in each ``Render``, whether the Preview shows under that screen. Once the
+camera has started, its worker becomes the Preview worker: it waits to be
+asked, takes one picture and posts it back. The main thread asks on a Tick
+or right after drawing a picture, when the last screen drawn wants the
+Preview, no picture is on its way and ``1 / preview_fps`` seconds have passed
+since it last asked. So at most one
+picture is ever on its way, and the Preview never adds a thread that sleeps
+on the Clock. A picture that arrives after the screen changed is dropped. If
+the camera fails to give a picture the Preview stops and Idle stays plain; a
+Capture can still try.
 """
 
 import logging
@@ -21,6 +33,8 @@ import queue
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+
+from PIL.Image import Image
 
 from pokedex import device, screens
 from pokedex.config import Config
@@ -61,14 +75,28 @@ class _WorkerCrashed:
     error: BaseException
 
 
+@dataclass(frozen=True)
+class _PreviewPicture:
+    picture: Image
+
+
+type _Item = Event | ButtonEdge | _Stop | _WorkerCrashed | _PreviewPicture
+
+
 class App:
     def __init__(self, config: Config, ports: Ports, dex: Dex) -> None:
         self._config = config
         self._ports = ports
         self._dex = dex
-        self._queue: queue.Queue[Event | ButtonEdge | _Stop | _WorkerCrashed] = queue.Queue()
+        self._queue: queue.Queue[_Item] = queue.Queue()
         self._stopping = threading.Event()
-        self._next: Event | ButtonEdge | _Stop | _WorkerCrashed | None = None
+        self._next: _Item | None = None
+        self._shown: Render | None = None  # the last screen drawn
+        fps = config.camera.preview_fps
+        self._preview_period = 1 / fps if fps > 0 else None  # None: no Preview
+        self._preview_wanted = threading.Event()  # the Preview worker may take a picture
+        self._preview_on_its_way = False
+        self._preview_next_at = 0.0  # Clock time before which the next picture is not asked for
         cache = ReadingCache(
             config.paths.data_dir / READINGS_DIR, cap_bytes=config.reading.cache_cap_mb * 1_000_000
         )
@@ -112,6 +140,9 @@ class App:
                     for gesture in detected:
                         state, effects = device.step(state, gesture)
                         self._carry_out(effects)
+                    self._ask_for_preview(now)
+                case _PreviewPicture(picture):
+                    self._show_preview(picture)
                 case _:
                     state, effects = device.step(state, item)
                     self._carry_out(effects)
@@ -121,7 +152,7 @@ class App:
         self._stopping.set()
         self._queue.put(_Stop())
 
-    def _take(self) -> "Event | ButtonEdge | _Stop | _WorkerCrashed":
+    def _take(self) -> _Item:
         """The next item to handle; of Ticks queued back to back, only the last."""
         if self._next is not None:
             item, self._next = self._next, None
@@ -147,6 +178,7 @@ class App:
                 case Render(screen, language, overlay, voice_loading):
                     image = screens.render(screen, language, overlay, voice_loading)
                     self._ports.display.show(image)
+                    self._shown = effect
                 case StartCamera():
                     self._spawn("camera", self._start_camera)
                 case StartScan(scan_id):
@@ -163,6 +195,45 @@ class App:
     def _start_camera(self) -> None:
         self._ports.camera.start()
         self._post(CameraReady())
+        if self._preview_period is not None:
+            self._preview_forever()
+
+    def _preview_forever(self) -> None:
+        """Take a Preview picture each time the main thread asks for one, and post it."""
+        while True:
+            self._preview_wanted.wait()
+            self._preview_wanted.clear()
+            try:
+                picture = self._ports.camera.preview()
+            except Exception:
+                log.exception("the Preview stopped")
+                return
+            self._post(_PreviewPicture(picture))
+
+    def _ask_for_preview(self, now: float) -> None:
+        if (
+            self._preview_period is None
+            or self._shown is None
+            or not self._shown.preview
+            or self._preview_on_its_way
+            or now < self._preview_next_at
+        ):
+            return
+        self._preview_on_its_way = True
+        self._preview_next_at = now + self._preview_period
+        self._preview_wanted.set()
+
+    def _show_preview(self, picture: Image) -> None:
+        """Draw the screen on screen again over ``picture``, if it still wants the Preview."""
+        self._preview_on_its_way = False
+        shown = self._shown
+        if shown is None or not shown.preview:
+            return
+        image = screens.render(
+            shown.screen, shown.language, shown.overlay, shown.voice_loading, preview=picture
+        )
+        self._ports.display.show(image)
+        self._ask_for_preview(self._ports.clock.now())  # without waiting for the next Tick
 
     def _scan(self, scan_id: int) -> None:
         """Post the Scan's outcome. Whatever goes wrong becomes a Scan failure; the app stays up."""

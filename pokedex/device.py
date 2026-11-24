@@ -19,6 +19,11 @@ Device keeps the time of the last ``Tick``, so a No match or Scan failure
 message knows when to give way to Idle, the Language toast when to go, and
 "Turning off…" when to give way to black and ``PowerOff``.
 
+Device also decides when the Preview shows: on Idle with no Overlay, so
+never while a Scan, a Card, its Reading or a message is on screen. Each
+``Render`` says so; the Preview pictures themselves never pass through Device
+(see ``app.py``).
+
 Shutdown is one way: once it has started, Device ignores every other event.
 
 Every effect that starts work carries an id, and its reply events echo it. A
@@ -138,6 +143,7 @@ class Render:
     language: Language
     overlay: Overlay | None = None
     voice_loading: bool = False  # "…" in the chip
+    preview: bool = False  # the Preview shows under this screen until the next Render
 
 
 @dataclass(frozen=True)
@@ -335,7 +341,9 @@ def _show(state: State, screen: ScreenState) -> tuple[State, list[Effect]]:
 
 
 def _render(state: State) -> Render:
-    return Render(state.screen, state.language, _overlay(state), state.voice_loading)
+    overlay = _overlay(state)
+    preview = isinstance(state.screen, Idle) and overlay is None
+    return Render(state.screen, state.language, overlay, state.voice_loading, preview)
 
 
 def _overlay(state: State) -> Overlay | None:

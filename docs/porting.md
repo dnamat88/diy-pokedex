@@ -37,7 +37,7 @@ The four hardware ports:
 
 | Port | What it must do | Reference adapter | Another build would write, for example |
 |---|---|---|---|
-| Camera | `start()` gets the camera ready; `capture()` returns one Frame (the picture of one Capture) as JPEG bytes | `PiCamera` in `adapters/camera.py` (picamera2) | A USB webcam adapter (e.g. with OpenCV) |
+| Camera | `start()` gets the camera ready; `capture()` returns one Frame (the picture of one Capture) as JPEG bytes; `preview()` returns the next 240×240 picture for the Preview, and may run while a Capture runs | `PiCamera` in `adapters/camera.py` (picamera2) | A USB webcam adapter (e.g. with OpenCV) |
 | Display | `show(image)` puts a 240×240 Pillow image on the screen | `St7789Display` in `adapters/display.py` (ST7789 over SPI) | An ILI9341 or a framebuffer (`/dev/fb1`) adapter |
 | Button | `listen(on_edge)` reports each raw press and release with its time; no timing logic | `GpioButton` in `adapters/button.py` (libgpiod) | An adapter for a button on an I/O expander or a USB keypad |
 | Speaker | `play(chunk)` plays raw 16-bit mono audio and blocks; `stop()` stops at once | `AplaySpeaker` in `adapters/speaker.py` (ALSA `aplay`) | Usually not needed: change `[audio] device` instead |
