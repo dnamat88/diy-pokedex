@@ -74,13 +74,18 @@ class FakeCamera:
 
 
 class FakeDisplay:
-    """Records every image shown, so tests can assert what the screen showed and in what order."""
+    """Records every image shown, so tests can assert what the screen showed and in what order.
+
+    Showing waits at ``drawing``, so a test can close it to play a slow panel.
+    """
 
     def __init__(self) -> None:
         self.shown: list[Image.Image] = []
+        self.drawing = Gate()
         self._changed = threading.Condition()
 
     def show(self, image: Image.Image) -> None:
+        self.drawing.pass_through()
         with self._changed:
             self.shown.append(image.copy())
             self._changed.notify_all()
