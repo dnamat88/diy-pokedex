@@ -19,7 +19,7 @@ The three Voices are downloaded by setup from [rhasspy/piper-voices](https://hug
 | Component | Author | Licence | Note |
 |---|---|---|---|
 | [piper-tts](https://github.com/OHF-Voice/piper1-gpl) (Piper) | Open Home Foundation | GPL-3.0 | The speech engine that turns text into speech on the device, with the Voices above. **piper-tts is GPL-3.0 and is installed separately by setup**, from the Python package index; this repository's MIT licence covers only its own code |
-| [st7789](https://github.com/pimoroni/st7789-python) | Pimoroni | MIT | The display driver |
+| [st7789](https://github.com/pimoroni/st7789-python) | Pimoroni, based on code © 2014 Adafruit Industries | MIT | The display driver |
 | [Pillow](https://python-pillow.github.io/) | Jeffrey A. Clark and contributors | MIT-CMU | Draws the screens |
 | [picamera2](https://github.com/raspberrypi/picamera2) | Raspberry Pi | BSD-2-Clause | Camera library, from Raspberry Pi OS packages |
 
@@ -29,7 +29,7 @@ Exact versions are pinned, with hashes, in `requirements.lock`.
 
 | Component | Author | Licence | What the licence asks |
 |---|---|---|---|
-| Noto Sans font (`pokedex/fonts/`) | The Noto Project Authors | [SIL Open Font License 1.1](pokedex/fonts/OFL.txt) | Keep the licence file with the font; do not sell the font by itself |
+| Noto Sans font (`pokedex/fonts/`) | © 2015-2020 Google LLC (The Noto Project Authors); Noto is a trademark of Google LLC | [SIL Open Font License 1.1](pokedex/fonts/OFL.txt) | Keep the licence file with the font; do not sell the font by itself |
 
 ## Pokémon data: PokeAPI
 
