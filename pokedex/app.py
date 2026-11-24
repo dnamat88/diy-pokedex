@@ -8,6 +8,12 @@ which post back the same way. A ticker thread posts ``Tick(now)`` from the Clock
 about every 50 ms. Raw button edges go through the GestureDetector on the
 main thread, and so does each Tick, so it can report a push still in
 progress; Device only ever sees Gestures. No asyncio, no extra processes.
+
+A frame can take longer to draw than a Tick lasts (about 190 ms on a Pi 3B+).
+Ticks that queue up back to back while one is drawn are handled as the last
+of them: every Tick rule is "now has passed X", so the earlier ones add
+nothing, and skipping them keeps a button edge from waiting behind a backlog
+of stale frames. Every other item is handled, in order.
 """
 
 import logging
@@ -62,6 +68,7 @@ class App:
         self._dex = dex
         self._queue: queue.Queue[Event | ButtonEdge | _Stop | _WorkerCrashed] = queue.Queue()
         self._stopping = threading.Event()
+        self._next: Event | ButtonEdge | _Stop | _WorkerCrashed | None = None
         cache = ReadingCache(
             config.paths.data_dir / READINGS_DIR, cap_bytes=config.reading.cache_cap_mb * 1_000_000
         )
@@ -87,7 +94,7 @@ class App:
         self._carry_out(effects)
         self._spawn("ticker", self._tick_forever)
         while True:
-            item = self._queue.get()
+            item = self._take()
             match item:
                 case _Stop():
                     return
@@ -113,6 +120,23 @@ class App:
         """Ask the main loop to return. Safe from any thread."""
         self._stopping.set()
         self._queue.put(_Stop())
+
+    def _take(self) -> "Event | ButtonEdge | _Stop | _WorkerCrashed":
+        """The next item to handle; of Ticks queued back to back, only the last."""
+        if self._next is not None:
+            item, self._next = self._next, None
+        else:
+            item = self._queue.get()
+        while isinstance(item, Tick):
+            try:
+                following = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            if not isinstance(following, Tick):
+                self._next = following
+                break
+            item = following
+        return item
 
     def _post(self, event: Event) -> None:
         self._queue.put(event)

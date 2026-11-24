@@ -78,6 +78,25 @@ def test_the_overlay_redraws_only_when_its_bar_moves(
         fakes.display.wait_for(IDLE + 3)
 
 
+def test_a_slow_panel_does_not_hold_back_the_release(
+    config: Config, fakes: FakePorts, dex: Dex
+) -> None:
+    # On the device a frame takes longer to draw than a Tick lasts. Ticks that pile up
+    # while a frame is drawn count as one, so the release is not stuck behind a backlog
+    # of stale overlay frames and the screen keeps up with the button.
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        fakes.display.drawing.close()
+        hold_down(fakes, 1.2)
+        fakes.display.drawing.reached.wait(WAIT_S)
+        for _ in range(40):  # 2 s of Ticks while the first overlay frame is still drawing
+            fakes.clock.advance(0.05)
+        release(fakes)
+        fakes.display.drawing.open()
+        wait_until(lambda: fakes.synth.loads[-1] == voice(config, Language.FR), "the Hold")
+        assert len(fakes.display.shown) <= IDLE + 1 + 5
+
+
 def test_three_holds_come_back_to_the_first_language(
     config: Config, fakes: FakePorts, dex: Dex, golden: Golden
 ) -> None:
