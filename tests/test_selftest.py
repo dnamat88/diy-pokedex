@@ -8,7 +8,7 @@ import pytest
 
 from pokedex.config import Config
 from pokedex.ports import ButtonEdge, Ports
-from pokedex.selftest import STARTUP_BUDGET_S, Result, pattern_screen, selftest
+from pokedex.selftest import GESTURE_WINDOW_S, STARTUP_BUDGET_S, Result, pattern_screen, selftest
 from tests.fakes import FakePorts
 
 CHECKS = ["Startup", "Screen", "Camera", "Voice en", "Voice fr", "Voice it", "Button"]
@@ -113,7 +113,24 @@ def test_interactive_reports_the_gestures_made(config: Config, ports: Ports) -> 
     )
     button = next(r for r in results if r.name == "Button")
     assert button.ok and button.detail == "Press"
-    assert "  Press\n" in out
+    assert "  Press (0.2 s)\n" in out
+
+
+def test_interactive_shows_how_long_each_push_lasted(config: Config, ports: Ports) -> None:
+    # Hold from 1 s, Long hold from 4 s (config.example.toml); a bounce does not restart it.
+    edges = [(True, 0.0), (False, 0.2), (True, 1.0), (True, 1.01), (False, 3.7)]
+    edges += [(True, 5.0), (False, 9.5)]
+    push = ScriptedButton(edges)
+    results, out = run(
+        config, replace(ports, button=push), interactive=True, ask=lambda question: "y"
+    )
+    button = next(r for r in results if r.name == "Button")
+    assert button.detail == "Press, Hold, LongHold"
+    assert "  Press (0.2 s)\n  Hold (2.7 s)\n  LongHold (4.5 s)\n" in out
+
+
+def test_the_button_check_listens_for_20_s() -> None:
+    assert GESTURE_WINDOW_S == 20.0
 
 
 def test_interactive_with_no_push_fails_the_button_check(config: Config, ports: Ports) -> None:

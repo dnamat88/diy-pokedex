@@ -2,7 +2,8 @@
 
 Startup time, a test screen, one Capture, one sentence per Voice and the
 button, each reported ✔ or ✘. Interactive (over SSH) it asks what you see
-and reports 10 s of Gestures; setup runs it with ``--non-interactive``.
+and reports 20 s of Gestures, each with how long its push lasted; setup runs
+it with ``--non-interactive``.
 
 The display and the button pin can have only one user: stop the service first
 (``sudo systemctl stop pokedex``), or those checks fail as busy.
@@ -23,7 +24,7 @@ from pokedex.ports import ButtonEdge, Ports
 from pokedex.screens import SIZE
 
 STARTUP_BUDGET_S = 5.0
-GESTURE_WINDOW_S = 10.0
+GESTURE_WINDOW_S = 20.0
 
 # Invented sentences, one per Language.
 SENTENCES = {
@@ -141,7 +142,8 @@ def selftest(
 def report_gestures(
     config: Config, ports: Ports, edges: "queue.Queue[ButtonEdge]", window_s: float, out: TextIO
 ) -> list[str]:
-    """Print every Gesture made within ``window_s``; return their names."""
+    """Print every Gesture made within ``window_s`` with how long its push lasted
+    (until the release, or until the Long hold was reached); return their names."""
     detector = GestureDetector(
         hold_s=config.gestures.hold_s, long_hold_s=config.gestures.long_hold_s
     )
@@ -150,14 +152,20 @@ def report_gestures(
     seen: list[str] = []
     while (now := clock.now()) < end:
         try:
-            detector, gestures = detector.edge(edges.get(timeout=0.05))
+            edge = edges.get(timeout=0.05)
         except queue.Empty:
+            down_at = detector.down_at
             detector, gestures = detector.tick(now)
+            at = now
+        else:
+            down_at = detector.down_at
+            detector, gestures = detector.edge(edge)
+            at = edge.at
         for gesture in gestures:
-            if isinstance(gesture, Press | Hold | LongHold):
+            if isinstance(gesture, Press | Hold | LongHold) and down_at is not None:
                 name = type(gesture).__name__
                 seen.append(name)
-                out.write(f"  {name}\n")
+                out.write(f"  {name} ({at - down_at:.1f} s)\n")
                 out.flush()
     return seen
 

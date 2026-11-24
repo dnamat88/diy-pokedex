@@ -87,4 +87,4 @@ sudo systemctl stop pokedex
 sudo systemctl start pokedex
 ```
 
-It reports ✔ or ✘ for the startup time, the screen, the camera, each Voice and the button (Press, Hold and Long hold it during the 10 seconds it listens; the Long hold does not turn the device off here).
+It reports ✔ or ✘ for the startup time, the screen, the camera, each Voice and the button (Press, Hold and Long hold it during the 20 seconds it listens, each shown with how long the push lasted; the Long hold does not turn the device off here).
