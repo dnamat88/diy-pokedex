@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 590" width="780" height="590" font-family="DejaVu Sans, Arial, sans-serif" font-size="12">
+<title>diy-pokedex wiring: Raspberry Pi header to display, button and I2S amplifier</title>
+<rect width="780" height="590" fill="#ffffff"/>
+<text x="390" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="#212121">diy-pokedex wiring (reference hardware)</text>
+<text x="390" y="50" text-anchor="middle" fill="#616161">Only the header pins used are shown, by physical pin number. Unplug the Pi before wiring.</text>
+<rect x="300" y="68" width="170" height="424" rx="6" fill="#eceff1" stroke="#455a64"/>
+<text x="385" y="508" text-anchor="middle" font-weight="bold" fill="#212121">Raspberry Pi 40-pin header</text>
+<text x="310" y="94" font-weight="bold" fill="#212121">2</text>
+<text x="335" y="94" fill="#212121">5V</text>
+<text x="310" y="122" font-weight="bold" fill="#212121">6</text>
+<text x="335" y="122" fill="#212121">GND</text>
+<text x="310" y="150" font-weight="bold" fill="#212121">9</text>
+<text x="335" y="150" fill="#212121">GND</text>
+<text x="310" y="178" font-weight="bold" fill="#212121">11</text>
+<text x="335" y="178" fill="#212121">GPIO 17</text>
+<text x="310" y="206" font-weight="bold" fill="#212121">12</text>
+<text x="335" y="206" fill="#212121">GPIO 18 (PCM CLK)</text>
+<text x="310" y="234" font-weight="bold" fill="#212121">13</text>
+<text x="335" y="234" fill="#212121">GPIO 27</text>
+<text x="310" y="262" font-weight="bold" fill="#212121">17</text>
+<text x="335" y="262" fill="#212121">3.3V</text>
+<text x="310" y="290" font-weight="bold" fill="#212121">18</text>
+<text x="335" y="290" fill="#212121">GPIO 24</text>
+<text x="310" y="318" font-weight="bold" fill="#212121">19</text>
+<text x="335" y="318" fill="#212121">GPIO 10 (MOSI)</text>
+<text x="310" y="346" font-weight="bold" fill="#212121">20</text>
+<text x="335" y="346" fill="#212121">GND</text>
+<text x="310" y="374" font-weight="bold" fill="#212121">22</text>
+<text x="335" y="374" fill="#212121">GPIO 25</text>
+<text x="310" y="402" font-weight="bold" fill="#212121">23</text>
+<text x="335" y="402" fill="#212121">GPIO 11 (SCLK)</text>
+<text x="310" y="430" font-weight="bold" fill="#212121">24</text>
+<text x="335" y="430" fill="#212121">GPIO 8 (CE0)</text>
+<text x="310" y="458" font-weight="bold" fill="#212121">35</text>
+<text x="335" y="458" fill="#212121">GPIO 19 (PCM FS)</text>
+<text x="310" y="486" font-weight="bold" fill="#212121">40</text>
+<text x="335" y="486" fill="#212121">GPIO 21 (PCM DOUT)</text>
+<rect x="40" y="120" width="180" height="60" rx="6" fill="#fafafa" stroke="#455a64" stroke-width="1.5"/>
+<text x="50" y="140" font-weight="bold" fill="#212121">Push button</text>
+<circle cx="70" cy="160" r="10" fill="#ffffff" stroke="#455a64" stroke-width="2"/>
+<text x="210" y="150" text-anchor="end" fill="#212121">leg 2</text>
+<polyline points="220,146 300,146" fill="none" stroke="#37474f" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="146" r="4" fill="#37474f"/>
+<circle cx="300" cy="146" r="4" fill="#37474f"/>
+<text x="210" y="178" text-anchor="end" fill="#212121">leg 1</text>
+<polyline points="220,174 300,174" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="174" r="4" fill="#1565c0"/>
+<circle cx="300" cy="174" r="4" fill="#1565c0"/>
+<rect x="40" y="196" width="180" height="240" rx="6" fill="#fafafa" stroke="#455a64" stroke-width="1.5"/>
+<text x="50" y="216" font-weight="bold" fill="#212121">ST7789 display</text>
+<text x="50" y="232" fill="#616161" font-size="11">SPI, 2-inch, 320x240</text>
+<text x="210" y="234" text-anchor="end" fill="#212121">RES</text>
+<polyline points="220,230 300,230" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="230" r="4" fill="#1565c0"/>
+<circle cx="300" cy="230" r="4" fill="#1565c0"/>
+<text x="210" y="262" text-anchor="end" fill="#212121">VCC</text>
+<polyline points="220,258 300,258" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="258" r="4" fill="#c62828"/>
+<circle cx="300" cy="258" r="4" fill="#c62828"/>
+<text x="210" y="290" text-anchor="end" fill="#212121">BL</text>
+<polyline points="220,286 300,286" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="286" r="4" fill="#1565c0"/>
+<circle cx="300" cy="286" r="4" fill="#1565c0"/>
+<text x="210" y="318" text-anchor="end" fill="#212121">SDA (MOSI)</text>
+<polyline points="220,314 300,314" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="314" r="4" fill="#1565c0"/>
+<circle cx="300" cy="314" r="4" fill="#1565c0"/>
+<text x="210" y="346" text-anchor="end" fill="#212121">GND</text>
+<polyline points="220,342 300,342" fill="none" stroke="#37474f" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="342" r="4" fill="#37474f"/>
+<circle cx="300" cy="342" r="4" fill="#37474f"/>
+<text x="210" y="374" text-anchor="end" fill="#212121">DC</text>
+<polyline points="220,370 300,370" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="370" r="4" fill="#1565c0"/>
+<circle cx="300" cy="370" r="4" fill="#1565c0"/>
+<text x="210" y="402" text-anchor="end" fill="#212121">SCL (SCLK)</text>
+<polyline points="220,398 300,398" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="398" r="4" fill="#1565c0"/>
+<circle cx="300" cy="398" r="4" fill="#1565c0"/>
+<text x="210" y="430" text-anchor="end" fill="#212121">CS</text>
+<polyline points="220,426 300,426" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="220" cy="426" r="4" fill="#1565c0"/>
+<circle cx="300" cy="426" r="4" fill="#1565c0"/>
+<rect x="580" y="196" width="170" height="190" rx="6" fill="#fafafa" stroke="#455a64" stroke-width="1.5"/>
+<text x="590" y="216" font-weight="bold" fill="#212121">I2S amplifier</text>
+<text x="590" y="232" fill="#616161" font-size="11">MAX98357A breakout</text>
+<polyline points="470,90 545,90 545,250 580,250" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="470" cy="90" r="4" fill="#c62828"/>
+<circle cx="580" cy="250" r="4" fill="#c62828"/>
+<text x="590" y="254" fill="#212121">VIN</text>
+<polyline points="470,118 530,118 530,275 580,275" fill="none" stroke="#37474f" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="470" cy="118" r="4" fill="#37474f"/>
+<circle cx="580" cy="275" r="4" fill="#37474f"/>
+<text x="590" y="279" fill="#212121">GND</text>
+<polyline points="470,202 515,202 515,300 580,300" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="470" cy="202" r="4" fill="#2e7d32"/>
+<circle cx="580" cy="300" r="4" fill="#2e7d32"/>
+<text x="590" y="304" fill="#212121">BCLK</text>
+<polyline points="470,454 520,454 520,325 580,325" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="470" cy="454" r="4" fill="#2e7d32"/>
+<circle cx="580" cy="325" r="4" fill="#2e7d32"/>
+<text x="590" y="329" fill="#212121">LRC</text>
+<polyline points="470,482 535,482 535,350 580,350" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="470" cy="482" r="4" fill="#2e7d32"/>
+<circle cx="580" cy="350" r="4" fill="#2e7d32"/>
+<text x="590" y="354" fill="#212121">DIN</text>
+<text x="740" y="376" text-anchor="end" fill="#616161" font-size="11">GAIN, SD: unconnected</text>
+<text x="702" y="310" text-anchor="middle" fill="#212121">+ out −</text>
+<polyline points="685,386 685,440" fill="none" stroke="#212121" stroke-width="3" stroke-linejoin="round"/>
+<polyline points="720,386 720,440" fill="none" stroke="#212121" stroke-width="3" stroke-linejoin="round"/>
+<rect x="630" y="440" width="130" height="56" rx="6" fill="#fafafa" stroke="#455a64" stroke-width="1.5"/>
+<text x="640" y="460" font-weight="bold" fill="#212121">Speaker</text>
+<text x="640" y="476" fill="#616161" font-size="11">4-8 ohm, about 3 W</text>
+<rect x="40" y="470" width="240" height="58" rx="6" fill="#fafafa" stroke="#455a64" stroke-width="1.5"/>
+<text x="50" y="490" font-weight="bold" fill="#212121">Pi camera</text>
+<text x="50" y="506" fill="#616161" font-size="11">ribbon cable into the CAMERA (CSI) port</text>
+<polyline points="330,546 354,546" fill="none" stroke="#c62828" stroke-width="3" stroke-linejoin="round"/>
+<text x="360" y="550" fill="#212121">power</text>
+<polyline points="460,546 484,546" fill="none" stroke="#37474f" stroke-width="3" stroke-linejoin="round"/>
+<text x="490" y="550" fill="#212121">ground</text>
+<polyline points="330,568 354,568" fill="none" stroke="#1565c0" stroke-width="3" stroke-linejoin="round"/>
+<text x="360" y="572" fill="#212121">display, button</text>
+<polyline points="460,568 484,568" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linejoin="round"/>
+<text x="490" y="572" fill="#212121">sound (I2S)</text>
+</svg>
