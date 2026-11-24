@@ -31,7 +31,7 @@ Total: about 100–120 EUR, less if you already have a Pi. A Pi 3B+ "starter kit
 
 **Unplug the Pi before you connect or move any wire.**
 
-Pin numbers below are **physical** numbers on the Pi's 40-pin header: pin 1 is the one with a square pad, at the corner nearest the SD card slot; odd pins are on the inner row, even pins on the outer row (the board edge). Each GPIO (general-purpose input/output) pin also has a "BCM" number, the one `config.toml` uses.
+Pin numbers below are **physical** numbers on the Pi's 40-pin header: pin 1 is at the end of the header farthest from the USB ports, nearest the SD card slot, and it is the only pin with a **square** solder pad (turn the board over to see it); odd pins are on the inner row, even pins on the outer row (the board edge). Each GPIO (general-purpose input/output) pin also has a "BCM" number, the one `config.toml` uses.
 
 ![Wiring diagram: the Pi header pins wired to the button, the ST7789 display and the MAX98357A amplifier, which drives the speaker](wiring.svg)
 
