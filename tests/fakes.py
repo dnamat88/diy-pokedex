@@ -378,12 +378,14 @@ class FakePorts:
 
 class FakeSystem:
     """A Raspberry Pi as setup sees it: raspi-config interfaces, root files written through
-    ``sudo tee``, systemd, groups, the self-test and a boot id.
+    ``sudo tee``, systemd, groups, NetworkManager and Wi-Fi, the self-test and a boot id.
 
     ``commands`` lists every command run. Put a command name in ``missing`` to
     make it "not found". ``reboot()`` gives a new boot id. ``selftest`` is what
     the self-test command answers; ``crash_on_start`` makes the service fail
-    right after it starts.
+    right after it starts. ``power_save`` holds each Wi-Fi device and whether its
+    power saving is on (empty: Ethernet only); ``network_manager_running`` False
+    makes ``nmcli`` fail as it does when NetworkManager is stopped.
     """
 
     def __init__(self, *, spi: bool = False, camera: bool = False) -> None:
@@ -397,6 +399,8 @@ class FakeSystem:
         self.crash_on_start = False
         self.selftest = Completed(0, "✔ Startup: 1.20 s (budget 5 s)\nSelf-test: 7/7 ✔\n", "")
         self.selftest_while_active: list[bool] = []  # was the service up at each self-test?
+        self.power_save = {"wlan0": True}  # Raspberry Pi OS leaves it on
+        self.network_manager_running = True
 
     def run(self, argv: list[str], *, input: str | None = None) -> Completed:
         self.commands.append(argv)
@@ -441,6 +445,22 @@ class FakeSystem:
                 self.active = not self.crash_on_start
             case ["systemctl", "daemon-reload"]:
                 pass
+            case ["nmcli", "-t", "-f", "DEVICE,TYPE", "device"]:
+                if not self.network_manager_running:
+                    return Completed(8, "", "Error: NetworkManager is not running.\n")
+                lines = [f"{device}:wifi" for device in self.power_save]
+                lines += ["lo:loopback", "eth0:ethernet"]
+                return Completed(0, "".join(line + "\n" for line in lines), "")
+            case ["nmcli", "general", "reload", "conf"]:
+                pass
+            case ["iw", "dev", device, verb, "power_save", *value]:
+                if device not in self.power_save:
+                    return Completed(237, "", "command failed: No such device (-19)\n")
+                if verb == "set":
+                    self.power_save[device] = value == ["on"]
+                    return Completed(0, "", "")
+                state = "on" if self.power_save[device] else "off"
+                return Completed(0, f"Power save: {state}\n", "")
             case ["-u", "cloner", "--", _, "-m", "pokedex", "--config", _, "selftest", *flags]:
                 assert flags == ["--non-interactive"]
                 self.selftest_while_active.append(self.active)
@@ -460,7 +480,7 @@ class FakeSystem:
 
     def changes(self) -> list[list[str]]:
         """The commands that changed something (not the queries, nor the self-test)."""
-        queries = ("cat", "id", "is-active", "is-enabled", "selftest")
+        queries = ("cat", "id", "is-active", "is-enabled", "selftest", "get", "DEVICE,TYPE")
         return [
             c for c in self.commands if not any(a.startswith("get_") or a in queries for a in c)
         ]
