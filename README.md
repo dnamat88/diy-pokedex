@@ -160,7 +160,7 @@ Setup runs in **phases** and prints ✔ or ✘ for each, with its time:
 
 1. **Prerequisites**: checks for a 64-bit OS, Python 3.13, internet and about 2 GB free.
 2. **Packages** and **Python**: installs system packages and the Python libraries (exact versions, checked by hash).
-3. **Interfaces**: turns on SPI (the display), the camera and the I2S amplifier. The first time, it says **"Reboot needed"** and stops. Run `sudo reboot`, connect again, `cd diy-pokedex` and run `./setup.sh` again. Setup never reboots by itself.
+3. **Interfaces**: turns on SPI (the display), the camera and the I2S amplifier, and turns Wi-Fi power saving off (with it on, the Pi can drop off Wi-Fi and never come back). The first time, it says **"Reboot needed"** and stops. Run `sudo reboot`, connect again, `cd diy-pokedex` and run `./setup.sh` again. Setup never reboots by itself.
 4. **Terms**: shows the disclaimer and the "Your API account, your terms" summary. Type `yes`.
 5. **Settings**: asks Free or Paid, and the Language the device starts in (English, French or Italian).
 6. **Credentials**: asks for your token and Account ID (Free) or your API key (Paid). What you type is hidden. Setup then makes **one real call** with a plain coloured test picture, to check them. If something is wrong it says what (key, Account ID, quota, network) and asks again.
@@ -228,7 +228,7 @@ git pull && ./setup.sh
 ./setup.sh --uninstall
 ```
 
-This removes the service, the power-off permission and the file with your secrets. It asks before deleting the downloaded data (`~/.local/share/pokedex`). It leaves the system packages, the interfaces and the `diy-pokedex` folder; delete the folder yourself if you want. Your API account is not touched: delete the token or key on the provider's website if you no longer need it.
+This removes the service, the power-off permission and the file with your secrets. It asks before deleting the downloaded data (`~/.local/share/pokedex`). It leaves the system packages, the interfaces, Wi-Fi power saving off and the `diy-pokedex` folder; delete the folder yourself if you want. Your API account is not touched: delete the token or key on the provider's website if you no longer need it.
 
 ## Troubleshooting
 
@@ -243,7 +243,7 @@ The last line names the phase and the command to rerun. Fix the cause, then run 
 | Prerequisites | Run as root or with `sudo`; 32-bit OS; no Python 3.13; no internet; less than 2 GB free | Run `./setup.sh` as your normal user. Reflash with Raspberry Pi OS Lite **(64-bit)**. Check the Wi-Fi with `sudo nmtui`. Free some space. Then `./setup.sh` |
 | Packages | No internet during `apt-get`, or the package lists are out of date | Check the internet, then `./setup.sh` |
 | Python | `pip` could not download or build a package (network, or out of space) | Check the internet and free space, then `./setup.sh` |
-| Interfaces | "Reboot needed" is not a failure: SPI, camera or the amplifier were just turned on. A ✘ means `raspi-config` or `/boot/firmware/config.txt` could not be changed (not Raspberry Pi OS?) | After "Reboot needed": `sudo reboot`, then `./setup.sh`. Otherwise check you are on Raspberry Pi OS |
+| Interfaces | "Reboot needed" is not a failure: SPI, camera or the amplifier were just turned on. A ✘ means `raspi-config`, `/boot/firmware/config.txt`, NetworkManager's settings or `iw` (Wi-Fi power saving) could not be changed (not Raspberry Pi OS?) | After "Reboot needed": `sudo reboot`, then `./setup.sh`. Otherwise check you are on Raspberry Pi OS |
 | Terms | You did not type `yes`, or `--non-interactive` without `--accept-terms` | `./setup.sh` and type `yes`, or add `--accept-terms` |
 | Settings | `--preset` or `--language` differ from the saved `config.toml`; a mistyped preset; `--non-interactive` without `--preset` | `./setup.sh --reconfigure` to change them, or pass `--preset free` or `--preset paid` |
 | Credentials | The token, key or Account ID is wrong (HTTP 401/403/404), the daily allowance or credit is used up (402/429), or no internet. With `--non-interactive`: the environment variable is not set | Check the token has Workers AI Read **and** Edit and the Account ID is yours (not the Zone ID); for OpenAI, check the key and the credit. Then `./setup.sh --reconfigure` |
@@ -264,6 +264,21 @@ The Scan could not be done. The words under the "!" say why.
 | API key not accepted | The service refused the token, key or Account ID (deleted, expired or mistyped) | Make a new token or key (see [Get API credentials](#get-api-credentials)), then `./setup.sh --reconfigure` |
 | Camera problem | The Frame could not be taken | Turn the device off, check the camera ribbon cable (both ends, contacts the right way round), turn it on again |
 | Something went wrong | An unexpected error, such as an answer from the AI the device could not understand | Press to try again. If it keeps happening, restart the device and look at `journalctl -u pokedex -b` |
+
+### The device drops off Wi-Fi
+
+Left on for hours, the device shows "!" and "No Wi-Fi" while the router is fine, and SSH cannot reach it. Turning it off with a Long hold and on again brings Wi-Fi back.
+
+- Check that Wi-Fi power saving is off: `sudo iw dev wlan0 get power_save` should say `Power save: off`. If it says `on`, run `./setup.sh`: it turns it off.
+- To see what happened next time, keep the system log across restarts. Raspberry Pi OS keeps it in memory only, so a restart erases it. Keeping it writes more to the SD card, which wears it a little, so turn it back off when you are done:
+
+  ```sh
+  sudo mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nStorage=persistent\nSystemMaxUse=50M\n' | sudo tee /etc/systemd/journald.conf.d/50-keep-log.conf
+  sudo systemctl restart systemd-journald
+  ```
+
+  After the next drop and restart, `journalctl -b -1` shows the log of the boot before. To turn it off: `sudo rm /etc/systemd/journald.conf.d/50-keep-log.conf` and restart `systemd-journald` again.
 
 ## Other hardware
 

@@ -6,7 +6,11 @@ its time, and ends with a summary:
 
 - **Interfaces**: SPI, camera and the I2S amplifier on, through
   ``raspi-config nonint`` and ``/boot/firmware/config.txt``. A change needs a
-  reboot: setup says so and stops; it never reboots on its own.
+  reboot: setup says so and stops; it never reboots on its own. Also Wi-Fi
+  power saving off (on the Pi's ``brcmfmac`` it can drop the device off Wi-Fi
+  for good): a NetworkManager drop-in for every later connection, and ``iw``
+  for the current one, so it needs no reboot and keeps an SSH session up. No
+  Wi-Fi device, or no NetworkManager, skips it.
 - **Terms**: the IP disclaimer and "Your API account, your terms", accepted
   by typing ``yes`` (or ``--accept-terms``) and remembered.
 - **Settings**: the preset (Free offered first, no default) and the boot
@@ -28,7 +32,8 @@ and the env file are never overwritten, except by ``--reconfigure``. So
 ``git pull && ./setup.sh`` is also the upgrade.
 
 ``--uninstall`` removes the service, the polkit rule, the env file and, after
-asking, the data directory. Apt packages, interfaces, groups and the clone stay.
+asking, the data directory. Apt packages, interfaces, the Wi-Fi setting, groups
+and the clone stay.
 
 Secrets go only to the env file: never to ``config.toml``, ``setup.log`` or
 the terminal (any secret that reaches a message is masked). ``setup.log`` in
@@ -65,6 +70,7 @@ BOOT_CONFIG = Path("/boot/firmware/config.txt")
 SERVICE = "pokedex.service"
 SERVICE_FILE = Path("/etc/systemd/system") / SERVICE
 POLKIT_RULE = Path("/etc/polkit-1/rules.d/50-pokedex-poweroff.rules")
+WIFI_CONFIG = Path("/etc/NetworkManager/conf.d/50-pokedex-wifi-powersave.conf")
 GROUPS = ("gpio", "spi", "video", "audio")  # button, display, camera, sound
 START_SETTLE_S = 3.0  # wait this long after starting the service, then check it is still up
 LOG_NAME = "setup.log"
@@ -119,6 +125,13 @@ ACCOUNT_ID = re.compile(r"[0-9a-f]{32}")  # Cloudflare Account IDs: 32 lower-cas
 AMPLIFIER_OVERLAY = "dtoverlay=max98357a"  # I2S: BCLK 18, LRC 19, DIN 21
 ONBOARD_AUDIO_ON = "dtparam=audio=on"
 ONBOARD_AUDIO_OFF = "dtparam=audio=off"  # so ALSA's ``default`` is the amplifier
+
+# NetworkManager's default for every connection that leaves it to the system: 2 = off.
+WIFI_POWERSAVE_OFF = """\
+# Written by diy-pokedex setup. Wi-Fi power saving can drop the Pi off Wi-Fi for good.
+[connection]
+wifi.powersave = 2
+"""
 
 
 @dataclass(frozen=True)
@@ -250,6 +263,7 @@ class Paths:
     boot_config: Path = BOOT_CONFIG
     service_file: Path = SERVICE_FILE
     polkit_rule: Path = POLKIT_RULE
+    wifi_config: Path = WIFI_CONFIG
     clone: Path = CLONE  # the service runs <clone>/.venv/bin/python
 
     @property
@@ -459,6 +473,7 @@ class _Run:
     # ── Interfaces ────────────────────────────────────────────────────────────
 
     def interfaces(self) -> str:
+        wifi = self._wifi_power_saving_off()
         turned_on = [
             name
             for name, interface in (("SPI", "spi"), ("camera", "camera"))
@@ -470,13 +485,39 @@ class _Run:
         boot_id = self.system.boot_id()
         if turned_on:
             marker.write_text(boot_id + "\n")
-            raise RebootNeeded(f"turned on {', '.join(turned_on)}; they work after a reboot")
+            raise RebootNeeded(
+                f"turned on {', '.join(turned_on)}; they work after a reboot. {wifi}"
+            )
         if marker.exists():
             if marker.read_text().strip() == boot_id:
-                raise RebootNeeded("interfaces were turned on, but the device has not rebooted yet")
+                raise RebootNeeded(
+                    f"interfaces were turned on, but the device has not rebooted yet. {wifi}"
+                )
             marker.unlink()
-            return "SPI, camera and I2S amplifier on (rebooted since)"
-        return "SPI, camera and I2S amplifier already on"
+            return f"SPI, camera and I2S amplifier on (rebooted since). {wifi}"
+        return f"SPI, camera and I2S amplifier already on. {wifi}"
+
+    def _wifi_power_saving_off(self) -> str:
+        """Turn Wi-Fi power saving off, now and for later connections; say what was done."""
+        listed = self.system.run(["nmcli", "-t", "-f", "DEVICE,TYPE", "device"])
+        if listed.returncode != 0:  # not installed (127), or not running
+            return "No NetworkManager: Wi-Fi power saving left as it is"
+        devices = [
+            device
+            for device, _, kind in (line.rpartition(":") for line in listed.stdout.splitlines())
+            if kind == "wifi"
+        ]
+        if not devices:
+            return "No Wi-Fi device: power saving step skipped"
+        changed = self._install(self.paths.wifi_config, WIFI_POWERSAVE_OFF)
+        if changed:
+            self._sudo(["nmcli", "general", "reload", "conf"])
+        for device in devices:
+            state = self._sudo(["iw", "dev", device, "get", "power_save"])
+            if state.strip() != "Power save: off":
+                self._sudo(["iw", "dev", device, "set", "power_save", "off"])
+                changed = True
+        return "Wi-Fi power saving turned off" if changed else "Wi-Fi power saving already off"
 
     def _raspi_config_on(self, interface: str) -> bool:
         """Turn an interface on if it is off; True if it changed. raspi-config: 0 means on."""

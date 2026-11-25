@@ -88,6 +88,7 @@ class World:
             boot_config=tmp_path / "config.txt",
             service_file=tmp_path / "etc" / "pokedex.service",
             polkit_rule=tmp_path / "etc" / "50-pokedex-poweroff.rules",
+            wifi_config=tmp_path / "etc" / "50-pokedex-wifi-powersave.conf",
             clone=tmp_path / "clone",
         )
         self.paths.boot_config.write_text(BOOT_CONFIG)
@@ -227,6 +228,70 @@ def test_no_raspi_config_is_a_clear_failure(world: World) -> None:
     world.system.missing.add("raspi-config")
     assert world.run(**NON_INTERACTIVE_FREE) == FAILED
     assert "raspi-config not found: setup runs on Raspberry Pi OS" in world.output()
+
+
+def test_wifi_power_saving_is_turned_off_now_and_for_later_connections(world: World) -> None:
+    install_free(world)
+
+    assert world.system.power_save == {"wlan0": False}  # the current connection, at once
+    assert world.paths.wifi_config.read_text() == pokedex_setup.WIFI_POWERSAVE_OFF
+    assert "wifi.powersave = 2" in pokedex_setup.WIFI_POWERSAVE_OFF  # 2 = off
+    changes = world.system.changes()
+    assert ["sudo", "nmcli", "general", "reload", "conf"] in changes
+    assert ["sudo", "iw", "dev", "wlan0", "set", "power_save", "off"] in changes
+    assert "Wi-Fi power saving turned off" in world.output()
+
+
+def test_wifi_power_saving_already_off_changes_nothing(world: World) -> None:
+    install_free(world)
+    world.system.commands.clear()
+
+    assert world.run(**NON_INTERACTIVE_FREE) == OK
+
+    programs = {c[1] for c in world.system.changes()}  # every change runs through sudo
+    assert "nmcli" not in programs and "iw" not in programs
+    assert ["sudo", "tee", str(world.paths.wifi_config)] not in world.system.changes()
+    assert "Wi-Fi power saving already off" in world.output()
+
+
+def test_power_saving_turned_back_on_by_hand_is_turned_off_again(world: World) -> None:
+    install_free(world)
+    world.system.power_save["wlan0"] = True  # e.g. ``iw ... set power_save on`` by hand
+    world.system.commands.clear()
+
+    assert world.run(**NON_INTERACTIVE_FREE) == OK
+
+    assert world.system.power_save == {"wlan0": False}
+    assert ["sudo", "nmcli", "general", "reload", "conf"] not in world.system.changes()
+
+
+def test_wifi_power_saving_is_done_even_when_a_reboot_is_needed(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    world.system = FakeSystem(spi=False, camera=True)
+
+    assert world.run(**NON_INTERACTIVE_FREE) == REBOOT_NEEDED
+
+    assert world.system.power_save == {"wlan0": False}
+    assert "they work after a reboot. Wi-Fi power saving turned off" in world.output()
+    assert not any("reboot" in c for c in world.system.commands)  # still never reboots
+
+
+@pytest.mark.parametrize("why", ["no Wi-Fi device", "no NetworkManager", "NetworkManager stopped"])
+def test_no_wifi_skips_the_power_saving_step_without_failing(world: World, why: str) -> None:
+    if why == "no Wi-Fi device":
+        world.system.power_save = {}
+    elif why == "no NetworkManager":
+        world.system.missing.add("nmcli")
+    else:
+        world.system.network_manager_running = False
+
+    install_free(world)
+
+    assert not world.paths.wifi_config.exists()
+    programs = {c[1] if c[0] == "sudo" else c[0] for c in world.system.commands}
+    assert "iw" not in programs
+    assert ["sudo", "nmcli", "general", "reload", "conf"] not in world.system.commands
+    assert "Wi-Fi" in world.output()
 
 
 def test_amplifier_config_is_idempotent_and_keeps_other_lines() -> None:
