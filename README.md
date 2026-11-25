@@ -267,7 +267,7 @@ The Scan could not be done. The words under the "!" say why.
 
 ### The device drops off Wi-Fi
 
-Left on for hours, the device shows "!" and "No Wi-Fi" while the router is fine, and SSH cannot reach it. Turning it off with a Long hold and on again brings Wi-Fi back.
+After being left on and untouched for a while, the device shows "!" and "No Wi-Fi" while the router is fine, and SSH cannot reach it. Turning it off with a Long hold and on again brings Wi-Fi back.
 
 - Check that Wi-Fi power saving is off: `sudo iw dev wlan0 get power_save` should say `Power save: off`. If it says `on`, run `./setup.sh`: it turns it off.
 - To see what happened next time, keep the system log across restarts. Raspberry Pi OS keeps it in memory only, so a restart erases it. Keeping it writes more to the SD card, which wears it a little, so turn it back off when you are done:

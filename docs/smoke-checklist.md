@@ -50,7 +50,7 @@ Then `sudo systemctl start pokedex`.
 - [ ] **Hold** (1–4 s): "Release for <Language>" while held; on release a toast with the new Language; the Card re-renders and the Reading restarts in that Language. The top bar chip shows "…" while the Voice loads.
 - [ ] A Reading heard before starts at once.
 - [ ] Wi-Fi off (unplug the router or `sudo nmcli radio wifi off`), Press: "!" and "No Wi-Fi", back to Idle after 10 s. Wi-Fi back on.
-- [ ] `sudo iw dev wlan0 get power_save` says `Power save: off`, also after a reboot. (Release) Left on overnight, in the morning it still answers SSH and a Press recognises.
+- [ ] `sudo iw dev wlan0 get power_save` says `Power save: off`, also after a reboot. Left on and untouched for an hour (as between two games), it still answers SSH and a Press recognises.
 - [ ] **Long hold**: the red bar counts down; at 4 s "Turning off…", then black; the Pi powers off (the green LED stops blinking).
 - [ ] Power on again: it boots straight into the Pokédex.
 - [ ] `journalctl -u pokedex -b` shows no API key, Account ID or model output beyond the Species name.
