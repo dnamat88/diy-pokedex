@@ -1,7 +1,7 @@
 """Behaviour: when nothing is found, or the Scan can't complete, the child is told so.
 
 Read the golden PNGs next to these tests to see each screen:
-tests/goldens/no_match-<language>.png ("No Pokémon found ?" under an amber reticle) and
+tests/goldens/no_match-<language>.png ("No Pokémon found" under an amber reticle) and
 tests/goldens/scan_failure_<cause>-<language>.png ("!", the cause and a hint).
 Both say "Press to try again". No match gives way to Idle after 3 s, over the Preview
 so the child can aim again (see test_preview.py); a Scan failure after 10 s.

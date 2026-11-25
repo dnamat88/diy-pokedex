@@ -46,7 +46,7 @@ Then `sudo systemctl start pokedex`.
 - [ ] With a Camera Module 3, the Preview comes into focus by itself on a toy 10–20 cm away.
 - [ ] **Press** on a known toy or trading card: "Hold still…", "Looking…", then its Card; the Description is read aloud.
 - [ ] **Press during a Reading** stops it and goes back to Idle and its Preview; so does a Press on the Card after the Reading. A Press during "Looking…" is ignored.
-- [ ] Pointing at something that is not a Pokémon gives "No Pokémon found ?" over the Preview, the ring in orange in the same place as on Idle; a Press scans again at once; otherwise it returns to Idle after 3 s.
+- [ ] Pointing at something that is not a Pokémon gives "No Pokémon found" over the Preview, the ring in orange in the same place as on Idle; a Press scans again at once; otherwise it returns to Idle after 3 s.
 - [ ] **Hold** (1–4 s): "Release for <Language>" while held; on release a toast with the new Language; the Card re-renders and the Reading restarts in that Language. The top bar chip shows "…" while the Voice loads.
 - [ ] A Reading heard before starts at once.
 - [ ] Wi-Fi off (unplug the router or `sudo nmcli radio wifi off`), Press: "!" and "No Wi-Fi", back to Idle after 10 s. Wi-Fi back on.

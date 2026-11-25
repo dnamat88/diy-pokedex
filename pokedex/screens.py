@@ -336,7 +336,8 @@ def _no_match_layer(language: Language, busy: bool) -> Image.Image:
     _, below_reticle, _ = _body(
         draw, [_reticle(AMBER, edge=True), _gap(16), _gap(idle_text.height)]
     )
-    message = _text(text.no_pokemon_found, _font(20, bold=True), INK, suffix=("?", AMBER))
+    # No "?": on a Card it means an Uncertain match.
+    message = _text(text.no_pokemon_found, _font(20, bold=True), INK)
     _band(message).draw(draw, below_reticle + 8)
     _footer(draw, text.press_to_try_again)
     return layer

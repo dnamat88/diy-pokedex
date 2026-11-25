@@ -98,7 +98,7 @@ def test_no_match_shows_over_what_the_camera_sees(
         fakes.camera.wait_for_previews(1)
         fakes.camera.give_preview(picture())
 
-        # The picture, an amber reticle and "No Pokémon found ?" on a dark band,
+        # The picture, an amber reticle and "No Pokémon found" on a dark band,
         # with "Press to try again" in the footer.
         golden(fakes.display.wait_for(no_match + 2)[no_match + 1], f"no_match_preview-{language}")
 

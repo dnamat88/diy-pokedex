@@ -199,7 +199,7 @@ What you see after a Scan:
 - **The Pokémon's Card**: Artwork, name, types and number, and its Description is read aloud (the Reading). The Card stays until you Press: that stops the Reading, if it is still going, and goes back to the start, so you can aim at the next Pokémon.
   - A **"?" after the name**: the AI was not sure. It is a best guess.
   - **"Form unknown"**: the AI named a Form (such as a regional one) that the device does not know, so it shows the Default Form.
-- **"No Pokémon found ?" under an orange ring**: the Frame was looked at, but no Pokémon was found. The camera picture stays on, so you can aim again at once: try another angle, more light, or get closer, then Press. It goes back to the start after 3 seconds.
+- **"No Pokémon found" under an orange ring**: the Frame was looked at, but no Pokémon was found. The camera picture stays on, so you can aim again at once: try another angle, more light, or get closer, then Press. It goes back to the start after 3 seconds.
 - **A big "!"**: the Scan could not be done at all, for a reason written under it (no Wi-Fi, daily limit, camera problem…). This is not "no Pokémon": nothing was looked at. See [When the screen shows "!"](#when-the-screen-shows-). It goes back to the start after 10 seconds.
 
 The first Reading in a Language can take a few seconds while its Voice loads ("Loading voice…"). A Pokémon heard before is read at once.
