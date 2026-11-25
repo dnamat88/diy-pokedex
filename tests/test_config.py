@@ -103,6 +103,12 @@ def test_a_config_without_camera_gets_the_default_preview() -> None:
     assert config.parse(raw).camera.preview_fps == 10.0
 
 
+def test_a_config_without_no_match_s_gets_the_default() -> None:
+    raw = example()
+    del raw["timing"]["no_match_s"]  # a config.toml from before No match went over the Preview
+    assert config.parse(raw).timing.no_match_s == 3.0
+
+
 @pytest.mark.parametrize("fps", [-1, 21])
 def test_preview_fps_out_of_range_is_rejected(fps: int) -> None:
     raw = example()

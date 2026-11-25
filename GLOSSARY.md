@@ -23,7 +23,7 @@ The picture produced by a Capture.
 _Avoid_: Photo, Image, Snapshot
 
 **Preview**:
-What the camera sees, shown live and small on the Idle screen so the user can aim. Its pictures are not Frames: they are never recognised, stored or sent anywhere.
+What the camera sees, shown live under the Idle and No match screens so the user can aim (again). Its pictures are not Frames: they are never recognised, stored or sent anywhere.
 _Avoid_: Viewfinder, Live view, Stream
 
 **Recognition**:

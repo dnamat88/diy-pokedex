@@ -10,11 +10,13 @@ An Overlay can sit on top of any screen: the Hold overlay while the button is
 held, or the toast after a Language change. Shutdown has two screens of its
 own: "Turning off…", then black.
 
-Idle can be drawn over a Preview picture instead of the plain background. Its
-reticle, text, bar and footer are then drawn once per Language into a
-transparent layer and laid over each picture (about 3 ms instead of about 80
-ms on a Pi 3B+), with dark bands under the bar and the footer and a dark edge
-around the text, so they stay readable over any picture.
+Idle and No match can be drawn over a Preview picture instead of the plain
+background. Their reticle, text, bar and footer are then drawn once per
+Language into a transparent layer and laid over each picture (about 3 ms
+instead of about 80 ms on a Pi 3B+), with dark bands under the bar, the footer
+and No match's message and a dark edge around the reticle and Idle's text, so
+they stay readable over any picture. No match is always that layer, over the
+plain background when there is no picture, so it looks the same either way.
 """
 
 import io
@@ -105,7 +107,7 @@ class Card:
     Dex did not know has a small "Form unknown" note under the types.
 
     While its Reading is in progress the footer says so ("Loading voice…" while
-    the Voice loads, "Reading…" after), then "Press to scan again".
+    the Voice loads, "Reading…" after), then "Press to go back" (to Idle).
     """
 
     entries: Mapping[Language, Entry]
@@ -163,11 +165,16 @@ def render(
     voice_loading: bool = False,
     preview: Image.Image | None = None,
 ) -> Image.Image:
-    """``preview``, a ``SIZE``×``SIZE`` picture, is drawn under Idle when there is no
-    Overlay; every other screen ignores it."""
-    if preview is not None and isinstance(state, Idle) and overlay is None:
-        layer = _idle_layer(language, voice_loading)
-        return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
+    """``preview``, a ``SIZE``×``SIZE`` picture, is drawn under Idle and No match when
+    there is no Overlay; every other screen ignores it."""
+    if preview is not None and overlay is None:
+        match state:
+            case Idle():
+                layer = _idle_layer(language, voice_loading)
+                return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
+            case NoMatchMessage():
+                layer = _no_match_layer(language, voice_loading)
+                return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
     text = STRINGS[language]
     image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
     draw = ImageDraw.Draw(image)
@@ -238,22 +245,14 @@ def render(
                 ],
             )
             if not reading:
-                _footer(draw, text.press_to_scan_again)
+                _footer(draw, text.press_to_go_back)
             elif voice_loading:
                 _footer(draw, text.loading_voice, icon=_speaker(waves=False))
             else:
                 _footer(draw, text.reading, icon=_speaker(waves=True))
         case NoMatchMessage():
-            top_bar()
-            _body(
-                draw,
-                [
-                    _sign("?", AMBER),
-                    _gap(16),
-                    _text(text.no_pokemon_found, _font(20, bold=True), INK),
-                ],
-            )
-            _footer(draw, text.press_to_try_again)
+            layer = _no_match_layer(language, voice_loading)
+            image.paste(layer, (0, 0), layer)
         case ScanFailureMessage(cause):
             failure = text.failures[cause]
             top_bar()
@@ -294,18 +293,24 @@ def render(
 
 # ---- Preview ----
 
-SCRIM = (13, 17, 23, 210)  # BACKGROUND, mostly opaque: the bands under the bar and the footer
+SCRIM = (13, 17, 23, 210)  # BACKGROUND, mostly opaque: the bands under text over a picture
+
+
+def _layer(language: Language, busy: bool) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    """A transparent screen with the top bar and dark bands under it and the footer."""
+    layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    draw.rectangle([(0, 0), (SIZE, TOP_BAR - 1)], fill=SCRIM)
+    draw.rectangle([(0, SIZE - FOOTER), (SIZE, SIZE)], fill=SCRIM)
+    _top_bar(draw, language, busy=busy)
+    return layer, draw
 
 
 @cache
 def _idle_layer(language: Language, busy: bool) -> Image.Image:
     """Idle without its background, to lay over a Preview picture. Drawn once per input."""
     text = STRINGS[language]
-    layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    draw.rectangle([(0, 0), (SIZE, TOP_BAR - 1)], fill=SCRIM)
-    draw.rectangle([(0, SIZE - FOOTER), (SIZE, SIZE)], fill=SCRIM)
-    _top_bar(draw, language, busy=busy)
+    layer, draw = _layer(language, busy)
     _body(
         draw,
         [
@@ -315,6 +320,25 @@ def _idle_layer(language: Language, busy: bool) -> Image.Image:
         ],
     )
     _footer(draw, text.press_to_scan)
+    return layer
+
+
+@cache
+def _no_match_layer(language: Language, busy: bool) -> Image.Image:
+    """No match without a background: an amber reticle to aim again with, and the
+    message on a dark band under it. Drawn once per input.
+
+    The reticle is where Idle has it, so it does not jump when one gives way to
+    the other."""
+    text = STRINGS[language]
+    layer, draw = _layer(language, busy)
+    idle_text = _text(text.point_at, _font(20, bold=True), INK)
+    _, below_reticle, _ = _body(
+        draw, [_reticle(AMBER, edge=True), _gap(16), _gap(idle_text.height)]
+    )
+    message = _text(text.no_pokemon_found, _font(20, bold=True), INK, suffix=("?", AMBER))
+    _band(message).draw(draw, below_reticle + 8)
+    _footer(draw, text.press_to_try_again)
     return layer
 
 
@@ -442,12 +466,16 @@ class _Block:
     draw: Callable[[ImageDraw.ImageDraw, int], None]  # gets the block's top y
 
 
-def _body(draw: ImageDraw.ImageDraw, blocks: list[_Block]) -> None:
+def _body(draw: ImageDraw.ImageDraw, blocks: list[_Block]) -> list[int]:
+    """Draw ``blocks``; return the top y of each."""
     top, bottom = TOP_BAR, SIZE - FOOTER
     y = top + (bottom - top - sum(b.height for b in blocks)) // 2
+    tops = []
     for block in blocks:
         block.draw(draw, y)
+        tops.append(y)
         y += block.height
+    return tops
 
 
 def _gap(height: int) -> _Block:
@@ -517,8 +545,18 @@ def _reticle(colour: str, *, edge: bool = False) -> _Block:
     return _Block(2 * radius + 1, draw_reticle)
 
 
+def _band(block: _Block, padding: int = 6) -> _Block:
+    """``block`` on a dark band across the screen, for text over a Preview picture."""
+
+    def draw_band(draw: ImageDraw.ImageDraw, y: int) -> None:
+        draw.rectangle([(0, y), (SIZE, y + block.height + 2 * padding - 1)], fill=SCRIM)
+        block.draw(draw, y + padding)
+
+    return _Block(block.height + 2 * padding, draw_band)
+
+
 def _sign(glyph: str, colour: str) -> _Block:
-    """A glyph in a filled disc, the size of the reticle: "?" for No match, "!" for failure."""
+    """A glyph in a filled disc, the size of the reticle: "!" for a Scan failure."""
     radius = 34
 
     def draw_sign(draw: ImageDraw.ImageDraw, y: int) -> None:

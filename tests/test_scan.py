@@ -46,7 +46,7 @@ def test_a_press_on_idle_shows_hold_still_then_looking_then_the_card(
         golden(shown[HOLD_STILL], f"scan_capture-{language}")
         golden(shown[LOOKING], f"scan_recognition-{language}")
         # Artwork, name and types in the Active Language; Dex number #0042 from the Dex,
-        # not the 7 in the model's reply; footer "Reading…", then "Press to scan again".
+        # not the 7 in the model's reply; footer "Reading…", then "Press to go back".
         golden(shown[CARD_READING], f"card_reading-{language}")
         golden(shown[CARD], f"card-{language}")
 
@@ -103,7 +103,7 @@ def test_the_card_stays_until_the_next_press(
             fakes.clock.advance(60.0)
         assert len(fakes.display.shown) == CARD + 1
 
-        # The next Press starts a new Scan straight from the Card.
+        # The next Press goes back to Idle, to aim at the next Subject.
         press(fakes)
         shown = fakes.display.wait_for(CARD + 2)
-        golden(shown[CARD + 1], "scan_capture-en")
+        golden(shown[CARD + 1], "idle-en")

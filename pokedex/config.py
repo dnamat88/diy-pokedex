@@ -102,9 +102,10 @@ class CameraConfig:
 @dataclass(frozen=True)
 class TimingConfig:
     tick_s: float
-    message_timeout_s: float
+    message_timeout_s: float  # Scan failure
     toast_s: float
     turning_off_s: float
+    no_match_s: float = 3.0  # No match; short, as the Preview shows under it
 
 
 @dataclass(frozen=True)

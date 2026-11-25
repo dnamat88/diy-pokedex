@@ -8,6 +8,11 @@ switch mode: the main stream gives the Frames, a small "lores" stream (YUV420,
 the only lores format a Pi 3B+ has) gives the Preview. Two buffers instead of
 the still configuration's one keep a Capture at about 40 ms instead of 130 ms
 on a Pi 3B+, with the same field of view and noise reduction (measured for #68).
+
+A camera with autofocus (Camera Module 3) focuses continuously, as a phone
+does, at its fast speed (the normal one eases in too slowly for a hand-held
+device): the Preview shows it focusing, and a Press captures what is already
+sharp, without waiting for a focus sweep. A fixed-focus camera (v2) skips it.
 """
 
 import io
@@ -36,6 +41,13 @@ class PiCamera:
             )
         )
         camera.start()
+        if "AfMode" in camera.camera_controls:
+            from libcamera import controls
+
+            focus = {"AfMode": controls.AfModeEnum.Continuous}
+            if "AfSpeed" in camera.camera_controls:
+                focus["AfSpeed"] = controls.AfSpeedEnum.Fast
+            camera.set_controls(focus)
         self._camera = camera
 
     def capture(self) -> bytes:

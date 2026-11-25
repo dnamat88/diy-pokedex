@@ -3,7 +3,7 @@
 Read the golden PNGs next to these tests to see each Card footer:
 tests/goldens/card_voice_loading-<language>.png ("Loading voice…", "…" in the chip),
 tests/goldens/card_reading-<language>.png ("Reading…") and
-tests/goldens/card-<language>.png ("Press to scan again", once the Reading is over).
+tests/goldens/card-<language>.png ("Press to go back", once the Reading is over).
 """
 
 import logging
@@ -17,7 +17,7 @@ from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING_ENTRIES
 from tests.fakes import WAIT_S, FakePorts, from_cache, sentences
 from tests.harness import IDLE, boot_to_idle, hold_down, press, running
-from tests.test_scan import CARD, CARD_READING, HOLD_STILL, MOSSLING_REPLY
+from tests.test_scan import CARD, CARD_READING, MOSSLING_REPLY
 
 DESCRIPTION = {language: entry[2] for language, entry in MOSSLING_ENTRIES.items()}
 FIRST, SECOND = sentences(DESCRIPTION[Language.EN])
@@ -69,7 +69,7 @@ def test_the_card_shows_before_the_voice_is_ready(
     assert fakes.speaker.played == sentences(DESCRIPTION[language])
 
 
-def test_a_press_during_a_reading_stops_it_and_starts_a_new_scan(
+def test_a_press_during_a_reading_stops_it_and_goes_back_to_idle(
     config: Config, fakes: FakePorts, dex: Dex, golden: Golden
 ) -> None:
     fakes.vision.replies += [MOSSLING_REPLY, MOSSLING_REPLY]
@@ -79,18 +79,36 @@ def test_a_press_during_a_reading_stops_it_and_starts_a_new_scan(
         press(fakes)
         assert fakes.speaker.playing.reached.wait(WAIT_S)
 
-        # Pressed during the first sentence: the Speaker stops and a new Scan starts.
-        fakes.camera.capturing.close()  # keep the new Scan on "Hold still…"
+        # Pressed during the first sentence: the Speaker stops and Idle is back, to aim
+        # again; no Scan of the same Subject starts by itself.
         press(fakes)
-        golden(fakes.display.wait_for(CARD_READING + 2)[CARD_READING + 1], "scan_capture-en")
+        idle = CARD_READING + 1
+        golden(fakes.display.wait_for(idle + 1)[idle], "idle-en")
         assert fakes.speaker.stops == 1
+        assert fakes.camera.captures == 1
 
-        # The new Scan reads its own Card from the start; the old Reading never resumes.
+        # The next Press scans, and reads its own Card from the start; the old Reading
+        # never resumes.
         fakes.speaker.let_play()
-        fakes.camera.capturing.open()
-        new_card = CARD_READING + 1 + (CARD - HOLD_STILL)
+        press(fakes)
+        new_card = idle + (CARD - IDLE)
         golden(fakes.display.wait_for(new_card + 1)[new_card], "card-en")
     assert fakes.speaker.played == [FIRST, FIRST, SECOND]
+
+
+def test_a_press_on_the_card_goes_back_to_idle(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
+) -> None:
+    fakes.vision.replies.append(MOSSLING_REPLY)
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        press(fakes)
+        fakes.display.wait_for(CARD + 1)  # the Reading is over: "Press to go back"
+
+        press(fakes)
+        golden(fakes.display.wait_for(CARD + 2)[CARD + 1], "idle-en")
+    assert fakes.camera.captures == 1
+    assert fakes.speaker.stops == 0  # nothing was playing
 
 
 def test_a_reading_heard_before_plays_from_the_cache(
@@ -102,9 +120,11 @@ def test_a_reading_heard_before_plays_from_the_cache(
         press(fakes)
         fakes.display.wait_for(CARD + 1)
 
-        # The same Subject again: the Reading is not synthesised a second time.
+        # Back to Idle, then the same Subject again: the Reading is not synthesised a
+        # second time.
         press(fakes)
-        second_card = CARD + (CARD - IDLE)
+        press(fakes)
+        second_card = CARD + 1 + (CARD - IDLE)
         golden(fakes.display.wait_for(second_card + 1)[second_card], "card-en")
     assert fakes.synth.made == [FIRST, SECOND]
     assert fakes.speaker.played == [FIRST, SECOND, from_cache(DESCRIPTION[Language.EN])]

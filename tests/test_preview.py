@@ -1,4 +1,4 @@
-"""The Preview: what the camera sees, live under Idle (#68).
+"""The Preview: what the camera sees, live under Idle and No match (#68).
 
 Pictures are code-generated gradients, never real photos.
 """
@@ -10,14 +10,15 @@ import pytest
 from PIL import Image
 
 from pokedex.config import CameraConfig, Config
-from pokedex.device import Render, ScanFailed, State, Tick, step
+from pokedex.device import Recognised, Render, ScanFailed, State, Tick, step
 from pokedex.dex import Dex
-from pokedex.gestures import HoldProgress
+from pokedex.gestures import HoldProgress, Press
 from pokedex.language import Language
 from pokedex.recognition import Cause
 from pokedex.screens import (
     SIZE,
     Idle,
+    NoMatchMessage,
     ScanFailureMessage,
     ScanInProgress,
     ScanStep,
@@ -57,6 +58,29 @@ def test_idle_shows_what_the_camera_sees_under_the_reticle(
         # The picture, with the reticle, "Point at a Pokémon", the bar and the footer
         # still readable over it.
         golden(fakes.display.wait_for(IDLE + 2)[IDLE + 1], f"idle_preview-{language}")
+
+
+NOTHING_REPLY = json.dumps({"species": None, "form": None, "confidence": 0.2})
+
+
+@pytest.mark.parametrize("language", list(Language))
+def test_no_match_shows_over_what_the_camera_sees(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden, language: Language
+) -> None:
+    fakes.vision.replies.append(NOTHING_REPLY)
+    no_match = IDLE + 3  # after "Hold still…" and "Looking…"
+    with running(config, fakes, dex, boot=language):
+        boot_to_idle(fakes)
+        press(fakes)
+        fakes.display.wait_for(no_match + 1)
+
+        fakes.clock.advance(config.timing.tick_s)  # the child can aim again at once
+        fakes.camera.wait_for_previews(1)
+        fakes.camera.give_preview(picture())
+
+        # The picture, an amber reticle and "No Pokémon found ?" on a dark band,
+        # with "Press to try again" in the footer.
+        golden(fakes.display.wait_for(no_match + 2)[no_match + 1], f"no_match_preview-{language}")
 
 
 def test_pictures_come_no_faster_than_preview_fps(
@@ -145,6 +169,7 @@ def on(screen: object, **changes: object) -> State:
         Language.EN,
         now=1000.0,
         message_timeout_s=10.0,
+        no_match_s=3.0,
         toast_s=1.5,
         turning_off_s=1.0,
         scan_id=1,
@@ -162,8 +187,17 @@ def test_the_preview_shows_under_idle_with_no_overlay() -> None:
     assert not render.preview
 
 
-def test_the_preview_does_not_show_during_a_scan_or_its_outcome() -> None:
-    state, [render] = step(on(ScanInProgress(ScanStep.CAPTURE)), ScanFailed(1, Cause.CAMERA))
+def test_the_preview_shows_under_no_match_so_the_child_can_aim_again() -> None:
+    _, [render] = step(on(ScanInProgress(ScanStep.RECOGNITION)), Recognised(1, None))
+    assert render == Render(NoMatchMessage(), Language.EN, preview=True)
+
+
+def test_the_preview_does_not_show_during_a_scan_or_a_scan_failure() -> None:
+    _, [render, _] = step(on(Idle()), Press())  # and StartScan
+    assert render.screen == ScanInProgress(ScanStep.CAPTURE)
+    assert not render.preview
+
+    _, [render] = step(on(ScanInProgress(ScanStep.CAPTURE)), ScanFailed(1, Cause.CAMERA))
     assert render.screen == ScanFailureMessage(Cause.CAMERA)
     assert not render.preview
 

@@ -110,6 +110,7 @@ class App:
             self._config.language.boot,
             now=self._ports.clock.now(),
             message_timeout_s=self._config.timing.message_timeout_s,
+            no_match_s=self._config.timing.no_match_s,
             toast_s=self._config.timing.toast_s,
             turning_off_s=self._config.timing.turning_off_s,
         )

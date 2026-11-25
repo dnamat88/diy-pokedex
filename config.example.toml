@@ -72,6 +72,7 @@ preview_fps = 10
 
 [timing]
 tick_s = 0.05            # how often the runtime posts Tick(now)
-message_timeout_s = 10.0  # No match and Scan failure return to Idle after this
+message_timeout_s = 10.0  # a Scan failure ("!") returns to Idle after this
+no_match_s = 3.0          # No match returns to Idle after this; you can aim again under it
 toast_s = 1.5             # how long the new Language's name shows after a Hold
 turning_off_s = 1.0       # how long "Turning off…" shows before the screen goes black
