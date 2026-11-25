@@ -271,7 +271,7 @@ def test_an_upgrade_turns_hdmi_sound_off_with_one_reboot(world: World) -> None:
 
     assert world.run(**NON_INTERACTIVE_FREE) == REBOOT_NEEDED
     assert "dtoverlay=vc4-kms-v3d,noaudio" in world.paths.boot_config.read_text()
-    assert "turned on I2S amplifier" in world.output()
+    assert "set up I2S amplifier as the only sound card; they work after a reboot" in world.output()
 
     world.system.reboot()
     assert world.run(**NON_INTERACTIVE_FREE) == OK

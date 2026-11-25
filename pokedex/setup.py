@@ -469,15 +469,15 @@ class _Run:
             if self._raspi_config_on(interface)
         ]
         if self._amplifier_on():
-            turned_on.append("I2S amplifier")
+            turned_on.append("I2S amplifier as the only sound card")
         marker = self.data_dir / REBOOT_NAME
         boot_id = self.system.boot_id()
         if turned_on:
             marker.write_text(boot_id + "\n")
-            raise RebootNeeded(f"turned on {', '.join(turned_on)}; they work after a reboot")
+            raise RebootNeeded(f"set up {', '.join(turned_on)}; they work after a reboot")
         if marker.exists():
             if marker.read_text().strip() == boot_id:
-                raise RebootNeeded("interfaces were turned on, but the device has not rebooted yet")
+                raise RebootNeeded("interfaces were set up, but the device has not rebooted yet")
             marker.unlink()
             return "SPI, camera and I2S amplifier on (rebooted since)"
         return "SPI, camera and I2S amplifier already on"
