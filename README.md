@@ -32,6 +32,7 @@ A word with a capital letter, such as Scan, Frame, Card, Entry or Voice, has one
 The device does not recognise Pokémon by itself. At every Scan (one Press of the button) it takes **one photo**, called a Frame, and sends it over the internet to an online AI (artificial intelligence) service, which answers with the name of the Pokémon it sees. The boot screen says so: "Recognition by AI (online)".
 
 - The Frame leaves your home. Point the camera at the toy or trading card, not at people or private things.
+- Before you press, the screen shows what the camera sees (the Preview). Those pictures stay on the device: they are not sent, saved or looked at by the AI.
 - Without Wi-Fi the device cannot recognise anything. It shows "!" and "No Wi-Fi".
 - Everything else works offline: the Entries (names, Descriptions and Artwork) are downloaded once during setup, and the speech is made on the device by Piper (a text-to-speech program) with one Voice per Language.
 
@@ -191,12 +192,14 @@ The device has one button. How long you hold it decides what happens:
 | Hold 1 to 4 seconds, then let go | **Hold** | Switches the Language: English → French → Italian → English. While you hold, the screen says which Language you get if you let go now. |
 | Keep holding until 4 seconds | **Long hold** | Turns the device off. A red bar counts down while you hold. Wait for the black screen before you unplug it. |
 
+Before you press, the start screen shows what the camera sees, about 10 times a second, under a green ring: this is the **Preview**. Put the Pokémon inside the ring, then press. To turn the Preview off (on a slower Pi, for example), set `preview_fps = 0` under `[camera]` in `config.toml` and restart the device.
+
 What you see after a Scan:
 
-- **The Pokémon's Card**: Artwork, name, types and number, and its Description is read aloud (the Reading). The Card stays until the next Press. A Press during the Reading stops it and starts a new Scan.
+- **The Pokémon's Card**: Artwork, name, types and number, and its Description is read aloud (the Reading). The Card stays until you Press: that stops the Reading, if it is still going, and goes back to the start, so you can aim at the next Pokémon.
   - A **"?" after the name**: the AI was not sure. It is a best guess.
   - **"Form unknown"**: the AI named a Form (such as a regional one) that the device does not know, so it shows the Default Form.
-- **A big "?" and "No Pokémon found"**: the Frame was looked at, but no Pokémon was found. Try another angle, more light, or get closer. It goes back to the start after 10 seconds.
+- **"No Pokémon found" under an orange ring**: the Frame was looked at, but no Pokémon was found. The camera picture stays on, so you can aim again at once: try another angle, more light, or get closer, then Press. It goes back to the start after 3 seconds.
 - **A big "!"**: the Scan could not be done at all, for a reason written under it (no Wi-Fi, daily limit, camera problem…). This is not "no Pokémon": nothing was looked at. See [When the screen shows "!"](#when-the-screen-shows-). It goes back to the start after 10 seconds.
 
 The first Reading in a Language can take a few seconds while its Voice loads ("Loading voice…"). A Pokémon heard before is read at once.

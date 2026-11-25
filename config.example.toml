@@ -64,8 +64,16 @@ backlight_pin = 24  # not 18: the I2S amplifier uses 18, 19 and 21
 [audio]
 device = "default"  # ALSA device name
 
+[camera]
+# The Preview: what the camera sees, live under the Idle and No match screens,
+# this many pictures per second; off on every other screen. 0 turns it off
+# (Idle then shows only the reticle). Up to 20; more costs CPU. Leaving the
+# table out means 10.
+preview_fps = 10
+
 [timing]
 tick_s = 0.05            # how often the runtime posts Tick(now)
-message_timeout_s = 10.0  # No match and Scan failure return to Idle after this
+message_timeout_s = 10.0  # a Scan failure ("!") returns to Idle after this
+no_match_s = 3.0          # No match returns to Idle after this; you can aim again under it
 toast_s = 1.5             # how long the new Language's name shows after a Hold
 turning_off_s = 1.0       # how long "Turning off…" shows before the screen goes black

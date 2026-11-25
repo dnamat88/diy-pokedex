@@ -4,6 +4,7 @@ Fixtures are invented and code-generated: no Nintendo/TPC content, ever.
 """
 
 import io
+import queue
 import shutil
 import threading
 import time
@@ -47,6 +48,9 @@ class FakeCamera:
     """Starting blocks until the test calls ``report_ready()``, like a camera warming up.
 
     Close ``capturing`` to keep a Capture in progress. Set ``broken`` to make Captures raise it.
+
+    A Preview picture is only taken when the test gives one: ``preview()`` blocks until
+    ``give_preview()`` hands it a picture (returned) or an exception (raised).
     """
 
     def __init__(self) -> None:
@@ -55,6 +59,9 @@ class FakeCamera:
         self.capturing = Gate()
         self.captures = 0
         self.broken: Exception | None = None
+        self.previews = 0  # how many times the app asked for a Preview picture
+        self._pictures: queue.Queue[Image.Image | Exception] = queue.Queue()
+        self._asked = threading.Condition()
 
     def report_ready(self) -> None:
         self._ready.set()
@@ -71,6 +78,34 @@ class FakeCamera:
         buffer = io.BytesIO()
         Image.new("RGB", (64, 48), "#4a7bd0").save(buffer, format="JPEG")
         return buffer.getvalue()
+
+    def preview(self) -> Image.Image:
+        with self._asked:
+            self.previews += 1
+            self._asked.notify_all()
+        given = self._pictures.get()
+        if isinstance(given, Exception):
+            raise given
+        return given
+
+    def wait_for_previews(self, count: int) -> None:
+        """Block until the app has asked for at least ``count`` Preview pictures."""
+        with self._asked:
+            if not self._asked.wait_for(lambda: self.previews >= count, timeout=WAIT_S):
+                raise AssertionError(f"{self.previews} Preview picture(s) asked, expected {count}")
+
+    def watch_previews_stay_at(self, count: int, seconds: float = 0.3) -> None:
+        """Watch for ``seconds`` of real time and fail if the app asks for more than ``count``.
+
+        Hold the fake Clock still meanwhile: an app that keeps the pace asks nothing more,
+        however fast or slow the machine; one that doesn't is caught unless very slow."""
+        with self._asked:
+            if self._asked.wait_for(lambda: self.previews > count, timeout=seconds):
+                raise AssertionError(f"{self.previews} Preview picture(s) asked, at most {count}")
+
+    def give_preview(self, picture: Image.Image | Exception) -> None:
+        """Answer the Preview request in progress (or the next one) with ``picture``."""
+        self._pictures.put(picture)
 
 
 class FakeDisplay:

@@ -38,6 +38,14 @@ class Camera(Protocol):
         """Take one Frame and return it as JPEG bytes."""
         ...
 
+    def preview(self) -> Image:
+        """The next small picture of what the camera sees, for the Preview.
+
+        A ``SIZE``×``SIZE`` RGB image (``screens.SIZE``). Blocks until the camera
+        has one. May run while a Capture runs in another thread.
+        """
+        ...
+
 
 class Display(Protocol):
     def show(self, image: Image) -> None:

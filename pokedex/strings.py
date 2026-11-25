@@ -24,7 +24,7 @@ class UiText:
     press_to_scan: str
     hold_still: str
     looking: str
-    press_to_scan_again: str
+    press_to_go_back: str
     loading_voice: str  # Card footer: the Reading waits for its Voice to load
     reading: str  # Card footer: the Reading is in progress
     form_unknown: str
@@ -47,7 +47,7 @@ STRINGS: dict[Language, UiText] = {
         press_to_scan="Press to scan",
         hold_still="Hold still…",
         looking="Looking…",
-        press_to_scan_again="Press to scan again",
+        press_to_go_back="Press to go back",
         loading_voice="Loading voice…",
         reading="Reading…",
         form_unknown="Form unknown",
@@ -72,7 +72,7 @@ STRINGS: dict[Language, UiText] = {
         press_to_scan="Appuie pour scanner",
         hold_still="Ne bouge pas…",
         looking="Recherche…",
-        press_to_scan_again="Appuie pour rescanner",
+        press_to_go_back="Appuie pour revenir",
         loading_voice="Chargement de la voix…",
         reading="Lecture…",
         form_unknown="Forme inconnue",
@@ -97,7 +97,7 @@ STRINGS: dict[Language, UiText] = {
         press_to_scan="Premi per scansionare",
         hold_still="Fermo…",
         looking="Cerco…",
-        press_to_scan_again="Premi per una nuova scansione",
+        press_to_go_back="Premi per tornare",
         loading_voice="Carico la voce…",
         reading="Lettura…",
         form_unknown="Forma sconosciuta",

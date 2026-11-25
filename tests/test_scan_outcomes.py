@@ -1,9 +1,10 @@
 """Behaviour: when nothing is found, or the Scan can't complete, the child is told so.
 
 Read the golden PNGs next to these tests to see each screen:
-tests/goldens/no_match-<language>.png ("?", "No Pokémon found") and
+tests/goldens/no_match-<language>.png ("No Pokémon found" under an amber reticle) and
 tests/goldens/scan_failure_<cause>-<language>.png ("!", the cause and a hint).
-Both say "Press to try again" and give way to Idle after 10 s.
+Both say "Press to try again". No match gives way to Idle after 3 s, over the Preview
+so the child can aim again (see test_preview.py); a Scan failure after 10 s.
 """
 
 import json
@@ -113,10 +114,17 @@ def test_an_unexpected_error_in_the_scan_is_something_went_wrong_and_the_app_kee
 
 
 @pytest.mark.parametrize(
-    "outcome", [no_match, failing_with(Cause.NETWORK)], ids=["no-match", "scan-failure"]
+    ("outcome", "seconds"),
+    [(no_match, 3.0), (failing_with(Cause.NETWORK), 10.0)],
+    ids=["no-match", "scan-failure"],
 )
-def test_the_message_gives_way_to_idle_after_10_seconds(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden, outcome: Callable[[FakePorts], int]
+def test_the_message_gives_way_to_idle_after_its_time(
+    config: Config,
+    fakes: FakePorts,
+    dex: Dex,
+    golden: Golden,
+    outcome: Callable[[FakePorts], int],
+    seconds: float,
 ) -> None:
     shown_at = outcome(fakes)
     with running(config, fakes, dex):
@@ -124,7 +132,7 @@ def test_the_message_gives_way_to_idle_after_10_seconds(
         press(fakes)
         fakes.display.wait_for(shown_at + 1)
 
-        fakes.clock.advance(9.0)
+        fakes.clock.advance(seconds - 1.0)
         assert len(fakes.display.shown) == shown_at + 1
 
         fakes.clock.advance(1.0)

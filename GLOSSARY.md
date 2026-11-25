@@ -22,6 +22,10 @@ _Avoid_: Snapshot, Shot
 The picture produced by a Capture.
 _Avoid_: Photo, Image, Snapshot
 
+**Preview**:
+What the camera sees, shown live under the Idle and No match screens so the user can aim (again). Its pictures are not Frames: they are never recognised, stored or sent anywhere.
+_Avoid_: Viewfinder, Live view, Stream
+
 **Recognition**:
 Deciding which Species and Form the Subject in a Frame is.
 _Avoid_: Detection, Identification, Classification

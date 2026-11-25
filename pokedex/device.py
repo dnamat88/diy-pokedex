@@ -16,8 +16,20 @@ screen it also stops the Reading, if any, and reads the Card again in the new
 Language.
 
 Device keeps the time of the last ``Tick``, so a No match or Scan failure
-message knows when to give way to Idle, the Language toast when to go, and
+message knows when to give way to Idle (No match sooner: the child can already
+aim again under it), the Language toast when to go, and
 "Turning off…" when to give way to black and ``PowerOff``.
+
+A Press on a Card, during its Reading or after, goes back to Idle and its
+Preview: scanning again at once would capture the same Subject. A Press on No
+match scans again, as the Preview already shows under it.
+
+Device also decides when the Preview shows: on Idle and No match with no
+Overlay, so after a No match the child sees at once what to aim at, and a Press
+there tries again; never while a Scan, a Card, its Reading or a Scan failure is
+on screen. Each
+``Render`` says so; the Preview pictures themselves never pass through Device
+(see ``app.py``).
 
 Shutdown is one way: once it has started, Device ignores every other event.
 
@@ -138,6 +150,7 @@ class Render:
     language: Language
     overlay: Overlay | None = None
     voice_loading: bool = False  # "…" in the chip
+    preview: bool = False  # the Preview shows under this screen until the next Render
 
 
 @dataclass(frozen=True)
@@ -192,7 +205,8 @@ class State:
     screen: ScreenState
     language: Language
     now: float  # Clock time of the last Tick (or of boot, before the first)
-    message_timeout_s: float  # how long No match and Scan failure stay on screen
+    message_timeout_s: float  # how long a Scan failure stays on screen
+    no_match_s: float  # how long No match stays on screen
     toast_s: float  # how long the Language toast stays on screen
     turning_off_s: float  # how long "Turning off…" stays on screen before black and PowerOff
     scan_id: int = 0  # the most recent Scan; replies for any other are dropped
@@ -211,6 +225,7 @@ def start(
     *,
     now: float,
     message_timeout_s: float,
+    no_match_s: float,
     toast_s: float,
     turning_off_s: float,
 ) -> tuple[State, list[Effect]]:
@@ -220,6 +235,7 @@ def start(
         language=language,
         now=now,
         message_timeout_s=message_timeout_s,
+        no_match_s=no_match_s,
         toast_s=toast_s,
         turning_off_s=turning_off_s,
         voice_loading=True,  # asked for just below
@@ -286,7 +302,11 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
                     return new, [*stop, *effects, LoadVoice(language), read]
                 case _:
                     return state, [*stop, _render(state), LoadVoice(language)]
-        case Idle() | Card() | NoMatchMessage() | ScanFailureMessage(), Press():
+        case Card(), Press():
+            # Back to the Preview to aim again, rather than scanning the same Subject.
+            new, effects = _show(state, Idle())
+            return new, [*_stop_reading(state), *effects]
+        case Idle() | NoMatchMessage() | ScanFailureMessage(), Press():
             stop = _stop_reading(state)
             scan_id = state.scan_id + 1
             new, effects = _show(replace(state, scan_id=scan_id), ScanInProgress(ScanStep.CAPTURE))
@@ -325,7 +345,8 @@ def _rerender(old: State, new: State) -> tuple[State, list[Effect]]:
 
 
 def _show_message(state: State, message: Message) -> tuple[State, list[Effect]]:
-    until = state.now + state.message_timeout_s
+    seconds = state.no_match_s if isinstance(message, NoMatchMessage) else state.message_timeout_s
+    until = state.now + seconds
     return _show(replace(state, message_until=until), message)
 
 
@@ -335,7 +356,9 @@ def _show(state: State, screen: ScreenState) -> tuple[State, list[Effect]]:
 
 
 def _render(state: State) -> Render:
-    return Render(state.screen, state.language, _overlay(state), state.voice_loading)
+    overlay = _overlay(state)
+    preview = isinstance(state.screen, Idle | NoMatchMessage) and overlay is None
+    return Render(state.screen, state.language, overlay, state.voice_loading, preview)
 
 
 def _overlay(state: State) -> Overlay | None:

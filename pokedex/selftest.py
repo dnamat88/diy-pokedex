@@ -97,7 +97,11 @@ def selftest(
             if image.format != "JPEG":
                 raise CheckFailed(f"the Frame is {image.format}, not JPEG")
             width, height = image.size
-        return f"one {width}×{height} Frame, {len(frame) // 1024} KB"
+        picture = ports.camera.preview()
+        return (
+            f"one {width}×{height} Frame, {len(frame) // 1024} KB; "
+            f"a {picture.width}×{picture.height} Preview picture"
+        )
 
     def voice(language: Language) -> Callable[[], str]:
         def run() -> str:

@@ -7,6 +7,12 @@ The reset pin is ours, not the driver's: the driver claims it low (panel held
 in reset) and never raises it, so a panel with RST wired shows nothing but its
 backlight. We pulse it, hold it high for the life of the process, and tell the
 driver there is no reset pin.
+
+The first image goes through the driver, which draws the whole panel (the
+black bands too). After that only the 240×240 screen is sent, in one
+``writebytes2`` call: about 28 ms instead of 56 ms on a Pi 3B+, which is what
+lets the Preview run at about 10 pictures per second (#68). The driver's own
+send turns every byte into a Python object and sends the unchanging bands.
 """
 
 import time
@@ -27,9 +33,20 @@ class St7789Display:
         self._reset_line = None  # kept: releasing the request could drop the pin
 
     def show(self, image: Image) -> None:
+        c = self._config
         if self._panel is None:
             self._panel = self._open()
-        self._panel.display(fit_to_panel(image, self._config.width, self._config.height))
+            self._panel.display(fit_to_panel(image, c.width, c.height))
+            return
+        if image.width > c.width or image.height > c.height:  # a smaller panel: centre only
+            self._panel.display(fit_to_panel(image, c.width, c.height))
+            return
+        # Centred, so the window is the same at 0° and 180°.
+        x0, y0 = (c.width - image.width) // 2, (c.height - image.height) // 2
+        data = self._panel.image_to_data(image, c.rotation)
+        self._panel.set_window(x0, y0, x0 + image.width - 1, y0 + image.height - 1)
+        self._panel.set_pin(self._panel._dc, True)  # what follows is pixel data
+        self._panel._spi.writebytes2(data)
 
     def _open(self):  # type: ignore[no-untyped-def]
         import st7789

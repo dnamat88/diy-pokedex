@@ -9,6 +9,14 @@ chip on the right, with "…" while a Voice loads) and an optional footer hint.
 An Overlay can sit on top of any screen: the Hold overlay while the button is
 held, or the toast after a Language change. Shutdown has two screens of its
 own: "Turning off…", then black.
+
+Idle and No match can be drawn over a Preview picture instead of the plain
+background. Their reticle, text, bar and footer are then drawn once per
+Language into a transparent layer and laid over each picture (about 3 ms
+instead of about 80 ms on a Pi 3B+), with dark bands under the bar, the footer
+and No match's message and a dark edge around the reticle and Idle's text, so
+they stay readable over any picture. No match is always that layer, over the
+plain background when there is no picture, so it looks the same either way.
 """
 
 import io
@@ -99,7 +107,7 @@ class Card:
     Dex did not know has a small "Form unknown" note under the types.
 
     While its Reading is in progress the footer says so ("Loading voice…" while
-    the Voice loads, "Reading…" after), then "Press to scan again".
+    the Voice loads, "Reading…" after), then "Press to go back" (to Idle).
     """
 
     entries: Mapping[Language, Entry]
@@ -155,7 +163,18 @@ def render(
     language: Language,
     overlay: Overlay | None = None,
     voice_loading: bool = False,
+    preview: Image.Image | None = None,
 ) -> Image.Image:
+    """``preview``, a ``SIZE``×``SIZE`` picture, is drawn under Idle and No match when
+    there is no Overlay; every other screen ignores it."""
+    if preview is not None and overlay is None:
+        match state:
+            case Idle():
+                layer = _idle_layer(language, voice_loading)
+                return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
+            case NoMatchMessage():
+                layer = _no_match_layer(language, voice_loading)
+                return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
     text = STRINGS[language]
     image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
     draw = ImageDraw.Draw(image)
@@ -226,22 +245,14 @@ def render(
                 ],
             )
             if not reading:
-                _footer(draw, text.press_to_scan_again)
+                _footer(draw, text.press_to_go_back)
             elif voice_loading:
                 _footer(draw, text.loading_voice, icon=_speaker(waves=False))
             else:
                 _footer(draw, text.reading, icon=_speaker(waves=True))
         case NoMatchMessage():
-            top_bar()
-            _body(
-                draw,
-                [
-                    _sign("?", AMBER),
-                    _gap(16),
-                    _text(text.no_pokemon_found, _font(20, bold=True), INK),
-                ],
-            )
-            _footer(draw, text.press_to_try_again)
+            layer = _no_match_layer(language, voice_loading)
+            image.paste(layer, (0, 0), layer)
         case ScanFailureMessage(cause):
             failure = text.failures[cause]
             top_bar()
@@ -278,6 +289,80 @@ def render(
         case LanguageToast():
             _toast(draw, text.language_name)
     return image
+
+
+# ---- Preview ----
+
+SCRIM = (13, 17, 23, 210)  # BACKGROUND, mostly opaque: the bands under text over a picture
+
+
+def _layer(language: Language, busy: bool) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    """A transparent screen with the top bar and dark bands under it and the footer."""
+    layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    draw.rectangle([(0, 0), (SIZE, TOP_BAR - 1)], fill=SCRIM)
+    draw.rectangle([(0, SIZE - FOOTER), (SIZE, SIZE)], fill=SCRIM)
+    _top_bar(draw, language, busy=busy)
+    return layer, draw
+
+
+@cache
+def _idle_layer(language: Language, busy: bool) -> Image.Image:
+    """Idle without its background, to lay over a Preview picture. Drawn once per input."""
+    text = STRINGS[language]
+    layer, draw = _layer(language, busy)
+    _body(
+        draw,
+        [
+            _reticle(GREEN, edge=True),
+            _gap(16),
+            _text(text.point_at, _font(20, bold=True), INK, edge=True),
+        ],
+    )
+    _footer(draw, text.press_to_scan)
+    return layer
+
+
+@cache
+def _no_match_layer(language: Language, busy: bool) -> Image.Image:
+    """No match without a background: an amber reticle to aim again with, and the
+    message on a dark band under it. Drawn once per input.
+
+    The reticle is where Idle has it, so it does not jump when one gives way to
+    the other."""
+    text = STRINGS[language]
+    layer, draw = _layer(language, busy)
+    idle_text = _text(text.point_at, _font(20, bold=True), INK)
+    _, below_reticle, _ = _body(
+        draw, [_reticle(AMBER, edge=True), _gap(16), _gap(idle_text.height)]
+    )
+    # No "?": on a Card it means an Uncertain match.
+    message = _text(text.no_pokemon_found, _font(20, bold=True), INK)
+    _band(message).draw(draw, below_reticle + 8)
+    _footer(draw, text.press_to_try_again)
+    return layer
+
+
+def preview_from_yuv420(data: bytes, width: int, height: int) -> Image.Image:
+    """A Preview picture from one planar YUV420 picture (Y, then U, then V, no padding).
+
+    The centre square, scaled to ``SIZE``×``SIZE``, in RGB.
+    """
+    luma, chroma = width * height, (width // 2) * (height // 2)
+    if len(data) != luma + 2 * chroma:
+        raise ValueError(f"{len(data)} bytes is not one {width}×{height} YUV420 picture")
+    y = Image.frombytes("L", (width, height), data[:luma])
+    u, v = (
+        Image.frombytes("L", (width // 2, height // 2), data[start : start + chroma]).resize(
+            (width, height), Image.Resampling.BILINEAR
+        )
+        for start in (luma, luma + chroma)
+    )
+    picture = Image.merge("YCbCr", (y, u, v)).convert("RGB")
+    side = min(width, height)
+    left, top = (width - side) // 2, (height - side) // 2
+    square = picture.crop((left, top, left + side, top + side))
+    return square if side == SIZE else square.resize((SIZE, SIZE), Image.Resampling.BILINEAR)
 
 
 # ---- frame ----
@@ -382,12 +467,16 @@ class _Block:
     draw: Callable[[ImageDraw.ImageDraw, int], None]  # gets the block's top y
 
 
-def _body(draw: ImageDraw.ImageDraw, blocks: list[_Block]) -> None:
+def _body(draw: ImageDraw.ImageDraw, blocks: list[_Block]) -> list[int]:
+    """Draw ``blocks``; return the top y of each."""
     top, bottom = TOP_BAR, SIZE - FOOTER
     y = top + (bottom - top - sum(b.height for b in blocks)) // 2
+    tops = []
     for block in blocks:
         block.draw(draw, y)
+        tops.append(y)
         y += block.height
+    return tops
 
 
 def _gap(height: int) -> _Block:
@@ -399,35 +488,56 @@ def _text(
     font: ImageFont.FreeTypeFont,
     fill: str,
     suffix: tuple[str, str] | None = None,
+    *,
+    edge: bool = False,
 ) -> _Block:
-    """Centred, wrapped text. ``suffix`` is a (glyph, colour) drawn after the last word."""
+    """Centred, wrapped text. ``suffix`` is a (glyph, colour) drawn after the last word.
+
+    ``edge`` puts a dark edge around the letters, for text over a Preview picture.
+    """
     glyph, glyph_fill = suffix or ("", fill)
     lines = _wrap(f"{text} {glyph}" if glyph else text, font, SIZE - 2 * MARGIN)
     ascent, descent = font.getmetrics()
     line_height = ascent + descent
+    stroke = {"stroke_width": 2, "stroke_fill": BACKGROUND} if edge else {}
 
     def draw_lines(draw: ImageDraw.ImageDraw, y: int) -> None:
         for i, line in enumerate(lines):
             top = y + i * line_height
             if not glyph or i < len(lines) - 1:
-                draw.text((SIZE // 2, top), line, font=font, fill=fill, anchor="ma")
+                draw.text((SIZE // 2, top), line, font=font, fill=fill, anchor="ma", **stroke)
                 continue
             # The last line ends with the glyph: draw it as one line, in two colours.
             head = line.removesuffix(glyph)
             left = SIZE // 2 - font.getlength(line) / 2
-            draw.text((left, top), head, font=font, fill=fill, anchor="la")
+            draw.text((left, top), head, font=font, fill=fill, anchor="la", **stroke)
             draw.text(
-                (left + font.getlength(head), top), glyph, font=font, fill=glyph_fill, anchor="la"
+                (left + font.getlength(head), top),
+                glyph,
+                font=font,
+                fill=glyph_fill,
+                anchor="la",
+                **stroke,
             )
 
     return _Block(line_height * len(lines), draw_lines)
 
 
-def _reticle(colour: str) -> _Block:
+def _reticle(colour: str, *, edge: bool = False) -> _Block:
+    """A ring with a dot. ``edge`` outlines both in dark, for a reticle over a Preview picture."""
     radius, dot = 34, 4
 
     def draw_reticle(draw: ImageDraw.ImageDraw, y: int) -> None:
         cx, cy = SIZE // 2, y + radius
+        if edge:
+            draw.ellipse(
+                [(cx - radius - 1, cy - radius - 1), (cx + radius + 1, cy + radius + 1)],
+                outline=BACKGROUND,
+                width=5,
+            )
+            draw.ellipse(
+                [(cx - dot - 1, cy - dot - 1), (cx + dot + 1, cy + dot + 1)], fill=BACKGROUND
+            )
         draw.ellipse(
             [(cx - radius, cy - radius), (cx + radius, cy + radius)], outline=colour, width=3
         )
@@ -436,8 +546,18 @@ def _reticle(colour: str) -> _Block:
     return _Block(2 * radius + 1, draw_reticle)
 
 
+def _band(block: _Block, padding: int = 6) -> _Block:
+    """``block`` on a dark band across the screen, for text over a Preview picture."""
+
+    def draw_band(draw: ImageDraw.ImageDraw, y: int) -> None:
+        draw.rectangle([(0, y), (SIZE, y + block.height + 2 * padding - 1)], fill=SCRIM)
+        block.draw(draw, y + padding)
+
+    return _Block(block.height + 2 * padding, draw_band)
+
+
 def _sign(glyph: str, colour: str) -> _Block:
-    """A glyph in a filled disc, the size of the reticle: "?" for No match, "!" for failure."""
+    """A glyph in a filled disc, the size of the reticle: "!" for a Scan failure."""
     radius = 34
 
     def draw_sign(draw: ImageDraw.ImageDraw, y: int) -> None:

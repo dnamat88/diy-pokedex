@@ -75,6 +75,25 @@ class FakePanel:
     def display(self, image: Image.Image) -> None:
         self.images.append(image)
 
+    # What the adapter's fast path uses after the first image.
+    _dc = 25
+
+    def image_to_data(self, image: Image.Image, rotation: int) -> bytes:
+        return bytes(2 * image.width * image.height)  # RGB565: two bytes a pixel
+
+    def set_window(self, x0: int, y0: int, x1: int, y1: int) -> None:
+        self.window = (x0, y0, x1, y1)
+
+    def set_pin(self, pin: int, value: bool) -> None:
+        self.pins = (pin, value)
+
+    @property
+    def _spi(self) -> "FakePanel":
+        return self
+
+    def writebytes2(self, data: bytes) -> None:
+        self.written = len(data)
+
 
 class FakeLines:
     """A gpiod line request: records each value the reset pin is driven to."""
@@ -146,7 +165,12 @@ def test_the_display_shows_each_screen_fitted_to_the_panel_and_opens_it_once(
     display.show(screen())
     display.show(screen())
     (panel,) = fake_st7789.made
-    assert [image.size for image in panel.images] == [(320, 240), (320, 240)]
+    # The first image fills the whole panel, black bands included.
+    assert [image.size for image in panel.images] == [(320, 240)]
+    # After that only the centred 240×240 screen is sent, as pixel data (DC high).
+    assert panel.window == (40, 0, 279, 239)
+    assert panel.pins == (25, True)
+    assert panel.written == 240 * 240 * 2
 
 
 # --- Synth -----------------------------------------------------------------------
