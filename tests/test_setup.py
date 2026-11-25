@@ -297,9 +297,50 @@ def test_no_wifi_skips_the_power_saving_step_without_failing(world: World, why: 
 def test_amplifier_config_is_idempotent_and_keeps_other_lines() -> None:
     once = pokedex_setup.amplifier_config(BOOT_CONFIG)
     assert pokedex_setup.amplifier_config(once) is once
-    assert "camera_auto_detect=1" in once and "dtoverlay=vc4-kms-v3d" in once
+    assert "camera_auto_detect=1" in once and "dtoverlay=vc4-kms-v3d,noaudio" in once
     assert once.splitlines()[-2:] == ["[all]", "dtoverlay=max98357a"]
     assert once.count("dtparam=audio=off") == 1
+
+
+@pytest.mark.parametrize(
+    ("line", "wanted"),
+    [
+        ("dtoverlay=vc4-kms-v3d", "dtoverlay=vc4-kms-v3d,noaudio"),
+        ("dtoverlay=vc4-kms-v3d,cma-128", "dtoverlay=vc4-kms-v3d,cma-128,noaudio"),
+        ("dtoverlay=vc4-kms-v3d,noaudio", "dtoverlay=vc4-kms-v3d,noaudio"),
+        ("dtoverlay=vc4-kms-v3d,noaudio,cma-128", "dtoverlay=vc4-kms-v3d,noaudio,cma-128"),
+        ("#dtoverlay=vc4-kms-v3d", "#dtoverlay=vc4-kms-v3d"),
+        ("dtoverlay=vc4-kms-v3d-pi5", "dtoverlay=vc4-kms-v3d-pi5"),  # another overlay
+    ],
+)
+def test_amplifier_config_turns_hdmi_sound_off(line: str, wanted: str) -> None:
+    # HDMI sound is a second card that can take card 0 from the amplifier at boot.
+    text = BOOT_CONFIG.replace("dtoverlay=vc4-kms-v3d", line)
+
+    once = pokedex_setup.amplifier_config(text)
+
+    assert wanted in once.splitlines()
+    assert pokedex_setup.amplifier_config(once) is once
+
+
+def test_amplifier_config_adds_no_kms_overlay_when_there_is_none() -> None:
+    text = BOOT_CONFIG.replace("dtoverlay=vc4-kms-v3d\n", "")
+    assert "vc4-kms-v3d" not in pokedex_setup.amplifier_config(text)
+
+
+def test_an_upgrade_turns_hdmi_sound_off_with_one_reboot(world: World) -> None:
+    install_free(world)
+    # A device installed before HDMI sound was turned off: the amplifier lines only.
+    text = world.paths.boot_config.read_text().replace(",noaudio", "")
+    world.paths.boot_config.write_text(text)
+
+    assert world.run(**NON_INTERACTIVE_FREE) == REBOOT_NEEDED
+    assert "dtoverlay=vc4-kms-v3d,noaudio" in world.paths.boot_config.read_text()
+    assert "set up I2S amplifier as the only sound card; they work after a reboot" in world.output()
+
+    world.system.reboot()
+    assert world.run(**NON_INTERACTIVE_FREE) == OK
+    assert "rebooted since" in world.output()
 
 
 # ── Questions, flags and the environment ─────────────────────────────────────

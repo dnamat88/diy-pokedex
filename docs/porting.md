@@ -27,7 +27,7 @@ Setup copies `config.example.toml` to `config.toml` the first time. Edit `config
 | `[recognition] confidence_threshold` | `0.6` | Too many or too few "?" after names |
 | `[reading] cache_cap_mb` | `500` | Your SD card is small or large: the space kept for the Reading cache |
 
-A different sound output (USB speaker, HDMI, the headphone jack) also means undoing what setup did for the amplifier in `/boot/firmware/config.txt`: setup adds `dtoverlay=max98357a` and `dtparam=audio=off`, and keeps a backup next to it as `config.txt.pokedex-backup`. Setup adds them again on every run, so this is a change to `pokedex/setup.py` too.
+A different sound output (USB speaker, HDMI, the headphone jack) also means undoing what setup did for the amplifier in `/boot/firmware/config.txt`: setup adds `dtoverlay=max98357a` and `dtparam=audio=off`, adds `noaudio` to the `dtoverlay=vc4-kms-v3d` line (no HDMI sound), and keeps a backup next to it as `config.txt.pokedex-backup`. Setup adds them again on every run, so this is a change to `pokedex/setup.py` too.
 
 ## 2. Writing an adapter
 

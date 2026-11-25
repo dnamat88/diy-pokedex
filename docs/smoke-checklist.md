@@ -35,6 +35,7 @@ With the service stopped (`sudo systemctl stop pokedex`), run `.venv/bin/python 
 - [ ] **Screen**: the test pattern is the right way up, with true colours (not a negative).
 - [ ] **Camera** ✔.
 - [ ] **Voice** en, fr, it: one sentence each, clearly audible, a male Voice.
+- [ ] `aplay -l` lists one card, `MAX98357A`, also after a reboot.
 - [ ] **Button**: Press, Hold and Long hold are each reported once, at the right time.
 
 Then `sudo systemctl start pokedex`.
