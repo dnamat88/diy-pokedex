@@ -62,15 +62,26 @@ def test_idle_shows_what_the_camera_sees_under_the_reticle(
 def test_pictures_come_no_faster_than_preview_fps(
     config: Config, fakes: FakePorts, dex: Dex
 ) -> None:
+    # Two Ticks per Preview period, in steps a float adds up exactly (0.05 + 0.05 may not
+    # reach 0.1 and would make the app wait one Tick more).
+    config = replace(
+        config,
+        timing=replace(config.timing, tick_s=0.125),
+        camera=replace(config.camera, preview_fps=4),
+    )
     for _ in range(100):
         fakes.camera.give_preview(picture())
-    seconds = 3.0
+    periods = 12
     with running(config, fakes, dex):
         boot_to_idle(fakes)
-        for _ in range(round(seconds / config.timing.tick_s)):
-            fakes.clock.advance(config.timing.tick_s)
-        fakes.camera.wait_for_previews(2)  # it keeps going
-    assert fakes.camera.previews <= seconds * config.camera.preview_fps + 1
+        for asked in range(1, periods + 1):
+            # One period at a time, waiting for the app: advance() returns once a Tick is
+            # queued, not handled, and Ticks queued back to back count as one.
+            fakes.clock.advance(config.timing.tick_s)  # a period has passed: it asks
+            fakes.camera.wait_for_previews(asked)  # it keeps going
+            fakes.clock.advance(config.timing.tick_s)  # half a period: too early
+        # Not on every Tick nor right after every picture: with the Clock still, no more.
+        fakes.camera.watch_previews_stay_at(periods)
 
 
 def test_a_picture_that_arrives_once_a_scan_started_is_not_drawn(

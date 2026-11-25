@@ -94,6 +94,15 @@ class FakeCamera:
             if not self._asked.wait_for(lambda: self.previews >= count, timeout=WAIT_S):
                 raise AssertionError(f"{self.previews} Preview picture(s) asked, expected {count}")
 
+    def watch_previews_stay_at(self, count: int, seconds: float = 0.3) -> None:
+        """Watch for ``seconds`` of real time and fail if the app asks for more than ``count``.
+
+        Hold the fake Clock still meanwhile: an app that keeps the pace asks nothing more,
+        however fast or slow the machine; one that doesn't is caught unless very slow."""
+        with self._asked:
+            if self._asked.wait_for(lambda: self.previews > count, timeout=seconds):
+                raise AssertionError(f"{self.previews} Preview picture(s) asked, at most {count}")
+
     def give_preview(self, picture: Image.Image | Exception) -> None:
         """Answer the Preview request in progress (or the next one) with ``picture``."""
         self._pictures.put(picture)
