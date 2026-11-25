@@ -12,11 +12,12 @@ import json
 
 import pytest
 
+from pokedex import screens
 from pokedex.config import Config
-from pokedex.dex import Dex
+from pokedex.dex import Dex, Entry, EntryType
 from pokedex.language import Language
 from tests.conftest import Golden
-from tests.dex_fixtures import MOSSLING
+from tests.dex_fixtures import MOSSLING, artwork_png
 from tests.fakes import WAIT_S, FakePorts
 from tests.harness import boot_to_idle, press, running
 
@@ -107,3 +108,18 @@ def test_the_card_stays_until_the_next_press(
         press(fakes)
         shown = fakes.display.wait_for(CARD + 2)
         golden(shown[CARD + 1], "idle-en")
+
+
+def test_a_dark_type_badge_is_black_with_an_outline(golden: Golden) -> None:
+    """The Dark badge is black like the background around it: only its outline shows it.
+
+    See tests/goldens/card_dark_type-en.png."""
+    entry = Entry(
+        dex_number=99,
+        name="Shadowling",  # invented
+        types=(EntryType("dark", "Shade"), EntryType("fire", "Ember")),
+        description="",
+        artwork=artwork_png(),
+    )
+    image = screens.render(screens.Card({Language.EN: entry}), Language.EN)
+    golden(image, "card_dark_type-en")
