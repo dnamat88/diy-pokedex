@@ -5,8 +5,10 @@ hands off here. This module runs the phases in order, each printed ✔ or ✘ wi
 its time, and ends with a summary:
 
 - **Interfaces**: SPI, camera and the I2S amplifier on, through
-  ``raspi-config nonint`` and ``/boot/firmware/config.txt``. A change needs a
-  reboot: setup says so and stops; it never reboots on its own.
+  ``raspi-config nonint`` and ``/boot/firmware/config.txt``; onboard and HDMI
+  sound off, so the amplifier is the only sound card (otherwise HDMI can take
+  card 0 at boot and the device is mute). A change needs a reboot: setup says
+  so and stops; it never reboots on its own.
 - **Terms**: the IP disclaimer and "Your API account, your terms", accepted
   by typing ``yes`` (or ``--accept-terms``) and remembered.
 - **Settings**: the preset (Free offered first, no default) and the boot
@@ -119,6 +121,8 @@ ACCOUNT_ID = re.compile(r"[0-9a-f]{32}")  # Cloudflare Account IDs: 32 lower-cas
 AMPLIFIER_OVERLAY = "dtoverlay=max98357a"  # I2S: BCLK 18, LRC 19, DIN 21
 ONBOARD_AUDIO_ON = "dtparam=audio=on"
 ONBOARD_AUDIO_OFF = "dtparam=audio=off"  # so ALSA's ``default`` is the amplifier
+KMS_OVERLAY = "dtoverlay=vc4-kms-v3d"  # the display driver; it also makes an HDMI sound card
+HDMI_AUDIO_OFF = "noaudio"  # its parameter that leaves that card out
 
 
 @dataclass(frozen=True)
@@ -1023,14 +1027,13 @@ def _data_dir(paths: Paths) -> Path:
 
 
 def amplifier_config(text: str) -> str:
-    """``config.txt`` with onboard audio off and the I2S amplifier overlay on.
+    """``config.txt`` with onboard and HDMI audio off and the I2S amplifier overlay on.
 
-    Returns ``text`` itself when nothing needs to change.
+    HDMI audio goes off through ``noaudio`` on the KMS overlay line, kept if it
+    has other parameters; without that line nothing is added for it. Returns
+    ``text`` itself when nothing needs to change.
     """
-    lines = [
-        ONBOARD_AUDIO_OFF if line.strip() == ONBOARD_AUDIO_ON else line
-        for line in text.splitlines()
-    ]
+    lines = [_sound_off(line) for line in text.splitlines()]
     present = {line.strip() for line in lines}
     missing = [line for line in (ONBOARD_AUDIO_OFF, AMPLIFIER_OVERLAY) if line not in present]
     if missing:
@@ -1038,6 +1041,16 @@ def amplifier_config(text: str) -> str:
     if lines == text.splitlines():
         return text
     return "\n".join(lines) + "\n"
+
+
+def _sound_off(line: str) -> str:
+    """One ``config.txt`` line with onboard or HDMI sound off; other lines as they are."""
+    if line.strip() == ONBOARD_AUDIO_ON:
+        return ONBOARD_AUDIO_OFF
+    overlay, *parameters = line.strip().split(",")
+    if overlay == KMS_OVERLAY and HDMI_AUDIO_OFF not in parameters:
+        return f"{line.rstrip()},{HDMI_AUDIO_OFF}"
+    return line
 
 
 def env_file_text(values: Mapping[str, str]) -> str:

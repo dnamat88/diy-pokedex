@@ -160,7 +160,7 @@ Setup runs in **phases** and prints ✔ or ✘ for each, with its time:
 
 1. **Prerequisites**: checks for a 64-bit OS, Python 3.13, internet and about 2 GB free.
 2. **Packages** and **Python**: installs system packages and the Python libraries (exact versions, checked by hash).
-3. **Interfaces**: turns on SPI (the display), the camera and the I2S amplifier. The first time, it says **"Reboot needed"** and stops. Run `sudo reboot`, connect again, `cd diy-pokedex` and run `./setup.sh` again. Setup never reboots by itself.
+3. **Interfaces**: turns on SPI (the display), the camera and the I2S amplifier, and turns the onboard and HDMI sound off so the amplifier is the only sound card. The first time, it says **"Reboot needed"** and stops. Run `sudo reboot`, connect again, `cd diy-pokedex` and run `./setup.sh` again. Setup never reboots by itself.
 4. **Terms**: shows the disclaimer and the "Your API account, your terms" summary. Type `yes`.
 5. **Settings**: asks Free or Paid, and the Language the device starts in (English, French or Italian).
 6. **Credentials**: asks for your token and Account ID (Free) or your API key (Paid). What you type is hidden. Setup then makes **one real call** with a plain coloured test picture, to check them. If something is wrong it says what (key, Account ID, quota, network) and asks again.
@@ -243,7 +243,7 @@ The last line names the phase and the command to rerun. Fix the cause, then run 
 | Prerequisites | Run as root or with `sudo`; 32-bit OS; no Python 3.13; no internet; less than 2 GB free | Run `./setup.sh` as your normal user. Reflash with Raspberry Pi OS Lite **(64-bit)**. Check the Wi-Fi with `sudo nmtui`. Free some space. Then `./setup.sh` |
 | Packages | No internet during `apt-get`, or the package lists are out of date | Check the internet, then `./setup.sh` |
 | Python | `pip` could not download or build a package (network, or out of space) | Check the internet and free space, then `./setup.sh` |
-| Interfaces | "Reboot needed" is not a failure: SPI, camera or the amplifier were just turned on. A ✘ means `raspi-config` or `/boot/firmware/config.txt` could not be changed (not Raspberry Pi OS?) | After "Reboot needed": `sudo reboot`, then `./setup.sh`. Otherwise check you are on Raspberry Pi OS |
+| Interfaces | "Reboot needed" is not a failure: SPI, camera or the amplifier were just turned on, or HDMI sound turned off. A ✘ means `raspi-config` or `/boot/firmware/config.txt` could not be changed (not Raspberry Pi OS?) | After "Reboot needed": `sudo reboot`, then `./setup.sh`. Otherwise check you are on Raspberry Pi OS |
 | Terms | You did not type `yes`, or `--non-interactive` without `--accept-terms` | `./setup.sh` and type `yes`, or add `--accept-terms` |
 | Settings | `--preset` or `--language` differ from the saved `config.toml`; a mistyped preset; `--non-interactive` without `--preset` | `./setup.sh --reconfigure` to change them, or pass `--preset free` or `--preset paid` |
 | Credentials | The token, key or Account ID is wrong (HTTP 401/403/404), the daily allowance or credit is used up (402/429), or no internet. With `--non-interactive`: the environment variable is not set | Check the token has Workers AI Read **and** Edit and the Account ID is yours (not the Zone ID); for OpenAI, check the key and the credit. Then `./setup.sh --reconfigure` |
@@ -252,6 +252,13 @@ The last line names the phase and the command to rerun. Fix the cause, then run 
 | Service | `sudo` failed while writing the service, the polkit rule or the groups | Read the message above the ✘, then `./setup.sh` |
 | Self-test | A check failed: Screen (wiring, rotation), Camera (cable), a Voice (speaker, amplifier) | Check the wiring in [docs/hardware.md](docs/hardware.md), then `./setup.sh`. To see each check: `sudo systemctl stop pokedex` then `.venv/bin/python -m pokedex selftest` |
 | Start | The service crashed right after starting | See why with `journalctl -u pokedex -b`, then `./setup.sh` |
+
+### No sound
+
+The Card shows up but the Description is not read aloud, and `journalctl -u pokedex -b` shows `aplay` … `audio open error`.
+
+- `aplay -l` should list one card, `MAX98357A`. If `vc4hdmi` is listed too, the sound can go to HDMI instead of the speaker on some boots: run `./setup.sh` (it turns HDMI sound off), then `sudo reboot`.
+- If `MAX98357A` is missing, check the amplifier wiring in [docs/hardware.md](docs/hardware.md).
 
 ### When the screen shows "!"
 
