@@ -53,26 +53,28 @@ ARTWORK = 120  # the Card's Artwork fits in a square this size
 
 # Badge colour per type, by PokeAPI's type key. A key not listed gets OTHER_TYPE.
 TYPE_COLOURS = {
-    "normal": "#a8a878",
-    "fire": "#f08030",
-    "water": "#6890f0",
-    "electric": "#f8d030",
-    "grass": "#78c850",
-    "ice": "#98d8d8",
-    "fighting": "#c03028",
-    "poison": "#a040a0",
-    "ground": "#e0c068",
-    "flying": "#a890f0",
-    "psychic": "#f85888",
-    "bug": "#a8b820",
-    "rock": "#b8a038",
-    "ghost": "#705898",
-    "dragon": "#7038f8",
-    "dark": "#705848",
-    "steel": "#b8b8d0",
-    "fairy": "#ee99ac",
+    "normal": "#9fa19f",
+    "fire": "#e62829",
+    "water": "#2980ef",
+    "electric": "#fac000",
+    "grass": "#3fa129",
+    "ice": "#3dcef3",
+    "fighting": "#ff8000",
+    "poison": "#9141cb",
+    "ground": "#915121",
+    "flying": "#81b9ef",
+    "psychic": "#ef4179",
+    "bug": "#91a119",
+    "rock": "#afa981",
+    "ghost": "#704170",
+    "dragon": "#5060e1",
+    "dark": "#000000",
+    "steel": "#60a1b8",
+    "fairy": "#ef70ef",
 }
 OTHER_TYPE = "#68a090"
+# A badge too close to the background gets an outline, or it would vanish.
+TYPE_OUTLINES = {"dark": DIM}
 DARK_TEXT = "#141414"
 
 _FONTS = Path(__file__).parent / "fonts"
@@ -612,7 +614,10 @@ def _badges(types: tuple[EntryType, ...]) -> _Block:
             colour = TYPE_COLOURS.get(entry_type.key, OTHER_TYPE)
             ink = DARK_TEXT if _luminance(colour) > 150 else "#ffffff"
             draw.rounded_rectangle(
-                [(x, y), (x + width, y + height)], radius=height // 2, fill=colour
+                [(x, y), (x + width, y + height)],
+                radius=height // 2,
+                fill=colour,
+                outline=TYPE_OUTLINES.get(entry_type.key),
             )
             draw.text(
                 (x + width // 2, y + height // 2), entry_type.name, font=font, fill=ink, anchor="mm"
