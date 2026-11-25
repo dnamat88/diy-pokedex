@@ -96,7 +96,7 @@ class AudioConfig:
 
 @dataclass(frozen=True)
 class CameraConfig:
-    preview_fps: float = 10.0  # Preview pictures per second on Idle; 0 turns the Preview off
+    preview_fps: float = 10.0  # Preview pictures/s on Idle and No match; 0 turns it off
 
 
 @dataclass(frozen=True)
@@ -203,6 +203,8 @@ def _check(config: Config) -> None:
         )
     if not 0 < config.gestures.hold_s < config.gestures.long_hold_s:
         raise ConfigError("gestures: need 0 < hold_s < long_hold_s")
+    if config.timing.no_match_s <= 0:
+        raise ConfigError("timing.no_match_s: need more than 0 seconds")
     if not 0 <= config.camera.preview_fps <= MAX_PREVIEW_FPS:
         raise ConfigError(f"camera.preview_fps: need 0 (off) to {MAX_PREVIEW_FPS}")
 

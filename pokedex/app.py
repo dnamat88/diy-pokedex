@@ -23,7 +23,11 @@ or right after drawing a picture, when the last screen drawn wants the
 Preview, no picture is on its way and ``1 / preview_fps`` seconds have passed
 since it last asked. So at most one
 picture is ever on its way, and the Preview never adds a thread that sleeps
-on the Clock. A picture that arrives after the screen changed is dropped. If
+on the Clock. The last picture drawn is kept, so a screen redrawn for another
+reason (a Voice ready, a toast gone, No match giving way to Idle) is drawn over
+it rather than flashing the plain background. A screen that does not want the
+Preview (an Overlay aside) forgets it and ends the stretch: a picture asked for
+in an earlier stretch, or arriving under such a screen, is dropped. If
 the camera fails to give a picture the Preview stops and Idle stays plain; a
 Capture can still try.
 """
@@ -97,6 +101,9 @@ class App:
         self._preview_wanted = threading.Event()  # the Preview worker may take a picture
         self._preview_on_its_way = False
         self._preview_next_at = 0.0  # Clock time before which the next picture is not asked for
+        self._preview_picture: Image | None = None  # the last one drawn, for redraws
+        self._preview_stretch = 0  # moves on each time the screen stops wanting the Preview
+        self._preview_asked_in = 0  # the stretch the picture on its way was asked for in
         cache = ReadingCache(
             config.paths.data_dir / READINGS_DIR, cap_bytes=config.reading.cache_cap_mb * 1_000_000
         )
@@ -176,8 +183,14 @@ class App:
     def _carry_out(self, effects: list[Effect]) -> None:
         for effect in effects:
             match effect:
-                case Render(screen, language, overlay, voice_loading):
-                    image = screens.render(screen, language, overlay, voice_loading)
+                case Render(screen, language, overlay, voice_loading, preview):
+                    if not preview and overlay is None:
+                        self._preview_stretch += 1
+                        self._preview_picture = None
+                    picture = self._preview_picture if preview else None
+                    image = screens.render(
+                        screen, language, overlay, voice_loading, preview=picture
+                    )
                     self._ports.display.show(image)
                     self._shown = effect
                 case StartCamera():
@@ -221,15 +234,21 @@ class App:
         ):
             return
         self._preview_on_its_way = True
+        self._preview_asked_in = self._preview_stretch
         self._preview_next_at = now + self._preview_period
         self._preview_wanted.set()
 
     def _show_preview(self, picture: Image) -> None:
-        """Draw the screen on screen again over ``picture``, if it still wants the Preview."""
+        """Draw the screen on screen again over ``picture``, if it still wants the Preview
+        and has not stopped wanting it since the picture was asked for."""
         self._preview_on_its_way = False
         shown = self._shown
         if shown is None or not shown.preview:
             return
+        if self._preview_asked_in != self._preview_stretch:  # stale: ask for a fresh one
+            self._ask_for_preview(self._ports.clock.now())
+            return
+        self._preview_picture = picture
         image = screens.render(
             shown.screen, shown.language, shown.overlay, shown.voice_loading, preview=picture
         )

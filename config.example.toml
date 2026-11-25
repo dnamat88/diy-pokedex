@@ -65,9 +65,10 @@ backlight_pin = 24  # not 18: the I2S amplifier uses 18, 19 and 21
 device = "default"  # ALSA device name
 
 [camera]
-# The Preview: what the camera sees, live on the Idle screen, this many pictures
-# per second. 0 turns it off (Idle then shows only the reticle). Up to 20; more
-# costs CPU (it pauses while a Card is read aloud). Leaving the table out means 10.
+# The Preview: what the camera sees, live under the Idle and No match screens,
+# this many pictures per second; off on every other screen. 0 turns it off
+# (Idle then shows only the reticle). Up to 20; more costs CPU. Leaving the
+# table out means 10.
 preview_fps = 10
 
 [timing]

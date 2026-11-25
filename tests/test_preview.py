@@ -27,7 +27,7 @@ from pokedex.screens import (
 from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING
 from tests.fakes import FakePorts
-from tests.harness import IDLE, boot_to_idle, press, running
+from tests.harness import IDLE, IDLE_VOICE_LOADING, STARTING_UP, boot_to_idle, press, running
 
 MOSSLING_REPLY = json.dumps(
     {"species": "Mossling", "form": None, "confidence": 0.93, "dex_number": MOSSLING}
@@ -60,6 +60,26 @@ def test_idle_shows_what_the_camera_sees_under_the_reticle(
         golden(fakes.display.wait_for(IDLE + 2)[IDLE + 1], f"idle_preview-{language}")
 
 
+def test_a_redraw_under_the_preview_keeps_the_last_picture(
+    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
+) -> None:
+    with running(config, fakes, dex):
+        fakes.display.wait_for(STARTING_UP + 1)
+        fakes.camera.report_ready()
+        fakes.display.wait_for(IDLE_VOICE_LOADING + 1)  # Idle, "…" in the chip
+
+        fakes.clock.advance(config.timing.tick_s)
+        fakes.camera.wait_for_previews(1)
+        fakes.camera.give_preview(picture())
+        fakes.display.wait_for(IDLE_VOICE_LOADING + 2)
+
+        # The Voice is ready: Idle is drawn again without "…", over the same picture,
+        # not over the plain background until the next one.
+        fakes.synth.loading.open()
+        redrawn = IDLE_VOICE_LOADING + 2
+        golden(fakes.display.wait_for(redrawn + 1)[redrawn], "idle_preview-en")
+
+
 NOTHING_REPLY = json.dumps({"species": None, "form": None, "confidence": 0.2})
 
 
@@ -81,6 +101,28 @@ def test_no_match_shows_over_what_the_camera_sees(
         # The picture, an amber reticle and "No Pokémon found ?" on a dark band,
         # with "Press to try again" in the footer.
         golden(fakes.display.wait_for(no_match + 2)[no_match + 1], f"no_match_preview-{language}")
+
+
+def test_a_picture_asked_for_before_a_scan_is_not_drawn_under_its_no_match(
+    config: Config, fakes: FakePorts, dex: Dex
+) -> None:
+    fakes.vision.replies.append(NOTHING_REPLY)
+    no_match = IDLE + 3
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        fakes.clock.advance(config.timing.tick_s)
+        fakes.camera.wait_for_previews(1)  # a slow camera: still on its way
+
+        press(fakes)
+        fakes.display.wait_for(no_match + 1)
+        fakes.camera.give_preview(picture())  # taken before the Scan: stale
+
+        # Once it is handled, a Tick past the period asks for a new one; the stale one
+        # was dropped.
+        for _ in range(3):
+            fakes.clock.advance(config.timing.tick_s)
+        fakes.camera.wait_for_previews(2)
+    assert len(fakes.display.shown) == no_match + 1
 
 
 def test_pictures_come_no_faster_than_preview_fps(

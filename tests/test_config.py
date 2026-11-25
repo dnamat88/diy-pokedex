@@ -109,6 +109,14 @@ def test_a_config_without_no_match_s_gets_the_default() -> None:
     assert config.parse(raw).timing.no_match_s == 3.0
 
 
+@pytest.mark.parametrize("seconds", [0, -1])
+def test_a_no_match_s_that_is_not_positive_is_rejected(seconds: int) -> None:
+    raw = example()
+    raw["timing"]["no_match_s"] = seconds
+    with pytest.raises(ConfigError, match="timing.no_match_s"):
+        config.parse(raw)
+
+
 @pytest.mark.parametrize("fps", [-1, 21])
 def test_preview_fps_out_of_range_is_rejected(fps: int) -> None:
     raw = example()
