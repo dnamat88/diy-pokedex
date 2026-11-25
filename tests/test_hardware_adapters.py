@@ -176,18 +176,22 @@ def test_the_display_shows_each_screen_fitted_to_the_panel_and_opens_it_once(
 # --- Synth -----------------------------------------------------------------------
 
 
+class FakeSession:
+    """An onnxruntime InferenceSession: records the model and the options it was made with."""
+
+    made: list["FakeSession"] = []
+
+    def __init__(self, path: str, sess_options: Any, providers: list[str]) -> None:
+        self.path = path
+        self.options = sess_options
+        self.providers = providers
+        FakeSession.made.append(self)
+
+
 class FakeVoice:
-    loaded: list[Path] = []
-
-    def __init__(self, path: Path) -> None:
-        self.config = types.SimpleNamespace(speaker_id_map={"alpha": 0, "beta": 3})
-
-    @classmethod
-    def load(cls, path: Path) -> "FakeVoice":
-        cls.loaded.append(path)
-        if "missing" in path.name:
-            raise FileNotFoundError(path)
-        return cls(path)
+    def __init__(self, session: FakeSession, config: Any) -> None:
+        self.session = session
+        self.config = config
 
     def synthesize(self, text: str, syn_config: Any) -> Any:
         for sentence in text.split(". "):
@@ -196,45 +200,72 @@ class FakeVoice:
 
 
 @pytest.fixture
-def fake_piper(monkeypatch: pytest.MonkeyPatch) -> type[FakeVoice]:
-    FakeVoice.loaded = []
+def fake_piper(monkeypatch: pytest.MonkeyPatch) -> type[FakeSession]:
+    FakeSession.made = []
+    monkeypatch.setitem(
+        sys.modules,
+        "onnxruntime",
+        types.SimpleNamespace(SessionOptions=types.SimpleNamespace, InferenceSession=FakeSession),
+    )
     module = types.SimpleNamespace(
+        PiperConfig=types.SimpleNamespace(
+            from_dict=lambda d: types.SimpleNamespace(speaker_id_map=d["speaker_id_map"])
+        ),
         PiperVoice=FakeVoice,
         SynthesisConfig=lambda speaker_id: types.SimpleNamespace(speaker_id=speaker_id),
     )
     monkeypatch.setitem(sys.modules, "piper", module)
-    return FakeVoice
+    return FakeSession
+
+
+def voice_files(folder: Path, *models: str) -> Path:
+    """Write each model's ``.onnx.json`` (the ``.onnx`` itself is never read by the fakes)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for model in models:
+        (folder / f"{model}.onnx.json").write_text('{"speaker_id_map": {"alpha": 0, "beta": 3}}')
+    return folder
 
 
 def test_the_synth_loads_a_voice_from_the_voices_directory(
-    tmp_path: Path, fake_piper: type[FakeVoice]
+    tmp_path: Path, fake_piper: type[FakeSession]
 ) -> None:
-    synth = PiperSynth(tmp_path / "voices")
+    synth = PiperSynth(voice_files(tmp_path / "voices", "xx_XX-invented-medium"))
     synth.load("xx_XX-invented-medium", None)
-    assert fake_piper.loaded == [tmp_path / "voices" / "xx_XX-invented-medium.onnx"]
+    (session,) = fake_piper.made
+    assert session.path == str(tmp_path / "voices" / "xx_XX-invented-medium.onnx")
+    assert session.providers == ["CPUExecutionProvider"]
+
+
+def test_the_synth_loads_a_voice_without_memory_reuse(
+    tmp_path: Path, fake_piper: type[FakeSession]
+) -> None:
+    # Planning memory reuse is what made a Voice load take 10-20 s on a Pi 3B+ (#66).
+    PiperSynth(voice_files(tmp_path, "single")).load("single", None)
+    (session,) = fake_piper.made
+    assert session.options.enable_mem_reuse is False
 
 
 def test_the_synth_yields_one_chunk_per_sentence_with_the_speaker_id(
-    tmp_path: Path, fake_piper: type[FakeVoice]
+    tmp_path: Path, fake_piper: type[FakeSession]
 ) -> None:
-    synth = PiperSynth(tmp_path)
+    synth = PiperSynth(voice_files(tmp_path, "multi"))
     synth.load("multi", "beta")
     chunks = list(synth.synthesize("One. Two"))
     assert chunks == [AudioChunk(b"One|3", 22050), AudioChunk(b"Two|3", 22050)]
 
 
 def test_the_synth_without_a_speaker_uses_the_voices_default(
-    tmp_path: Path, fake_piper: type[FakeVoice]
+    tmp_path: Path, fake_piper: type[FakeSession]
 ) -> None:
-    synth = PiperSynth(tmp_path)
+    synth = PiperSynth(voice_files(tmp_path, "single"))
     synth.load("single", None)
     assert [c.pcm for c in synth.synthesize("One")] == [b"One|None"]
 
 
 def test_a_failed_load_leaves_no_voice_in_memory(
-    tmp_path: Path, fake_piper: type[FakeVoice]
+    tmp_path: Path, fake_piper: type[FakeSession]
 ) -> None:
-    synth = PiperSynth(tmp_path)
+    synth = PiperSynth(voice_files(tmp_path, "single"))  # no files for "missing"
     synth.load("single", None)
     with pytest.raises(FileNotFoundError):
         synth.load("missing", None)
