@@ -16,7 +16,7 @@ Setup copies `config.example.toml` to `config.toml` the first time. Edit `config
 | Setting | Default | Change it when |
 |---|---|---|
 | `[button] gpio_pin` | `17` | The button is on another GPIO pin (BCM number). It must connect the pin to ground when pressed |
-| `[display] width`, `height` | `320`, `240` | Your ST7789 has another size. A 240×240 panel: `width = height = 240`. The screens are always 240×240, centred on the panel |
+| `[display] width`, `height` | `320`, `240` | Your ST7789 has another size. A 240×240 panel: `width = height = 240`. The screens are drawn at the panel's size: same design, narrower on a square panel |
 | `[display] rotation` | `180` | The picture is upside down: `0` or `180`. `90` and `270` only on a square panel |
 | `[display] invert` | `true` | Colours look like a photo negative: flip it |
 | `[display] spi_port`, `spi_cs` | `0`, `0` | The display is on another SPI bus or chip-select line |
@@ -37,8 +37,8 @@ The four hardware ports:
 
 | Port | What it must do | Reference adapter | Another build would write, for example |
 |---|---|---|---|
-| Camera | `start()` gets the camera ready; `capture()` returns one Frame (the picture of one Capture) as JPEG bytes; `preview()` returns the next 240×240 picture for the Preview, and may run while a Capture runs | `PiCamera` in `adapters/camera.py` (picamera2) | A USB webcam adapter (e.g. with OpenCV) |
-| Display | `show(image)` puts a 240×240 Pillow image on the screen | `St7789Display` in `adapters/display.py` (ST7789 over SPI) | An ILI9341 or a framebuffer (`/dev/fb1`) adapter |
+| Camera | `start()` gets the camera ready; `capture()` returns one Frame (the picture of one Capture) as JPEG bytes; `preview()` returns the next picture for the Preview, the size of the screens' glass (`screens.preview_size`), and may run while a Capture runs | `PiCamera` in `adapters/camera.py` (picamera2) | A USB webcam adapter (e.g. with OpenCV) |
+| Display | `show(image)` puts a Pillow image the size of the panel on the screen | `St7789Display` in `adapters/display.py` (ST7789 over SPI) | An ILI9341 or a framebuffer (`/dev/fb1`) adapter |
 | Button | `listen(on_edge)` reports each raw press and release with its time; no timing logic | `GpioButton` in `adapters/button.py` (libgpiod) | An adapter for a button on an I/O expander or a USB keypad |
 | Speaker | `play(chunk)` plays raw 16-bit mono audio and blocks; `stop()` stops at once | `AplaySpeaker` in `adapters/speaker.py` (ALSA `aplay`) | Usually not needed: change `[audio] device` instead |
 

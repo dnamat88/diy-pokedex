@@ -4,7 +4,7 @@ A handheld Pokédex you build with a Raspberry Pi: point it at a toy, a trading 
 
 *Pokémon and Pokémon character names are trademarks of Nintendo. This project is not affiliated with or endorsed by Nintendo, Creatures Inc., GAME FREAK Inc. or The Pokémon Company. Full text in [Credits & Legal](#credits--legal).*
 
-![The device's "No Pokémon found" screen, 240×240 pixels](tests/goldens/no_match-en.png)
+![The device's "No Pokémon found" screen, 320×240 pixels](tests/goldens/no_match-en.png)
 
 *The "No Pokémon found" screen, as the code draws it (a test image). A photo of a real device will replace it.*
 

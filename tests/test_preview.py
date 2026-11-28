@@ -16,13 +16,13 @@ from pokedex.gestures import HoldProgress, Press
 from pokedex.language import Language
 from pokedex.recognition import Cause
 from pokedex.screens import (
-    SIZE,
     Idle,
     NoMatchMessage,
     ScanFailureMessage,
     ScanInProgress,
     ScanStep,
     preview_from_yuv420,
+    preview_size,
 )
 from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING
@@ -38,10 +38,11 @@ HOLD_STILL, CARD = IDLE + 1, IDLE + 4
 
 
 def picture() -> Image.Image:
-    """A busy, bright picture: the worst case for reading text over it."""
-    across = Image.linear_gradient("L").rotate(90).resize((SIZE, SIZE))
-    down = Image.linear_gradient("L").resize((SIZE, SIZE))
-    return Image.merge("RGB", (across, down, Image.new("L", (SIZE, SIZE), 230)))
+    """A busy, bright picture the size of the glass: the worst case for reading text over it."""
+    size = preview_size()
+    across = Image.linear_gradient("L").rotate(90).resize(size)
+    down = Image.linear_gradient("L").resize(size)
+    return Image.merge("RGB", (across, down, Image.new("L", size, 230)))
 
 
 @pytest.mark.parametrize("language", list(Language))
@@ -254,19 +255,32 @@ def yuv420(image: Image.Image) -> bytes:
     return y.tobytes() + u.resize(half).tobytes() + v.resize(half).tobytes()
 
 
-def test_a_yuv420_picture_becomes_its_centre_square_in_rgb() -> None:
-    # 320×240, red on the left and right 40 columns, green in the middle 240.
+def test_a_yuv420_picture_becomes_its_centre_in_the_shape_asked_for_in_rgb() -> None:
+    # 320×240, red in the top and bottom 40 rows, green in the middle 160.
+    source = Image.new("RGB", (320, 240), (220, 30, 30))
+    source.paste((30, 200, 60), (0, 40, 320, 200))
+
+    shown = preview_from_yuv420(yuv420(source), 320, 240, (160, 80))  # wider than 4:3
+
+    assert shown.size == (160, 80) and shown.mode == "RGB"
+    for y in (3, 40, 76):  # the red top and bottom are cropped away
+        pixel = shown.getpixel((80, y))
+        assert all(abs(a - b) <= 6 for a, b in zip(pixel, (30, 200, 60), strict=True))
+
+
+def test_a_yuv420_picture_narrower_than_asked_for_loses_its_sides() -> None:
+    # 320×240, red in the left and right 40 columns, green in the middle 240.
     source = Image.new("RGB", (320, 240), (220, 30, 30))
     source.paste((30, 200, 60), (40, 0, 280, 240))
 
-    shown = preview_from_yuv420(yuv420(source), 320, 240)
+    shown = preview_from_yuv420(yuv420(source), 320, 240, (120, 120))  # square
 
-    assert shown.size == (SIZE, SIZE) and shown.mode == "RGB"
-    for x in (5, SIZE // 2, SIZE - 6):  # the red sides are cropped away
-        pixel = shown.getpixel((x, 120))
+    assert shown.size == (120, 120)
+    for x in (3, 60, 116):
+        pixel = shown.getpixel((x, 60))
         assert all(abs(a - b) <= 6 for a, b in zip(pixel, (30, 200, 60), strict=True))
 
 
 def test_a_yuv420_picture_of_the_wrong_length_is_refused() -> None:
     with pytest.raises(ValueError, match="320×240"):
-        preview_from_yuv420(bytes(100), 320, 240)
+        preview_from_yuv420(bytes(100), 320, 240, (304, 170))

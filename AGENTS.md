@@ -51,7 +51,7 @@ Device trials: `scripts/deploy-pi <branch> [setup flags]` pushes the branch, the
 Each module's docstring is its spec; read it before changing the module.
 
 - `device.py`: the pure `step(state, event) -> (state, effects)`, every screen and Gesture policy. `app.py`, the runtime, carries out the effects (one main thread, one event queue, workers that post back).
-- `recognition.py` (Frame → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (240×240 images, EN/FR/IT text).
+- `recognition.py` (Frame → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (panel-sized images, EN/FR/IT text).
 - `prefetch.py`, `selftest.py`, `setup.py`: the non-app commands.
 - `language.py`: the supported Languages, in the order a Hold cycles through them.
 - `config.py`: the only reader of `config.toml`; pass `Config` parts in.

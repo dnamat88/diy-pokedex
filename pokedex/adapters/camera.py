@@ -28,7 +28,10 @@ BUFFERS = 2
 
 
 class PiCamera:
-    def __init__(self) -> None:
+    def __init__(self, preview_size: tuple[int, int]) -> None:
+        """``preview_size``: the size of a Preview picture, the screens' glass
+        (``screens.preview_size``)."""
+        self._preview_size = preview_size
         self._camera = None
 
     def start(self) -> None:
@@ -64,4 +67,4 @@ class PiCamera:
         width, height = PREVIEW_SIZE
         if planes.shape != (height * 3 // 2, width):
             raise RuntimeError(f"unexpected Preview layout {planes.shape}")
-        return preview_from_yuv420(planes.tobytes(), width, height)
+        return preview_from_yuv420(planes.tobytes(), width, height, self._preview_size)

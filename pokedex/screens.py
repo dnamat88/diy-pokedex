@@ -1,29 +1,46 @@
-"""Screens: draws one screen state as a 240×240 image.
+"""Screens: draws one screen state as an image the size of the panel.
 
 Pure: same input, same pixels. Rendering is deterministic because the font is
 committed (``pokedex/fonts``, OFL), Pillow is pinned, and text uses Pillow's
 basic layout engine (no system libraries).
 
-Every screen has a top bar (Dex number when a Card is shown, Active Language
-chip on the right, with "…" while a Voice loads) and an optional footer hint.
-An Overlay can sit on top of any screen: the Hold overlay while the button is
-held, or the toast after a Language change. Shutdown has two screens of its
-own: "Turning off…", then black.
+Every screen is a red handheld gadget (#81, #47): a red shell with a round blue
+lens and three status LEDs along the top, a dark glass in the middle where the
+screen's content is drawn, and a darker strip along the bottom with the hint
+and a speaker grille. Generic gadget cues only: no brand symbols, logos or
+official fonts.
 
-Idle and No match can be drawn over a Preview picture instead of the plain
-background. Their reticle, text, bar and footer are then drawn once per
-Language into a transparent layer and laid over each picture (about 3 ms
-instead of about 80 ms on a Pi 3B+), with dark bands under the bar, the footer
-and No match's message and a dark edge around the reticle and Idle's text, so
-they stay readable over any picture. No match is always that layer, over the
-plain background when there is no picture, so it looks the same either way.
+- One LED is lit, for the state: green ready (Starting up, Idle, a Card), amber
+  a Scan in progress or No match, red a Scan failure, Shutdown or the Hold.
+- The top of the shell has the Active Language chip on the right, with "…"
+  while a Voice loads; on a Card, the Dex number left of it.
+- The bottom strip has the hint on the left ("Press to…", or "Reading…" with a
+  loudspeaker).
+- A Card has the Artwork on the left, the name and type badges on the right,
+  and under them the Description on a pale green LCD strip: the lines that
+  fit, the last one ending in "…" when it is cut.
+
+The layout follows the panel's size: the reference panel is 320×240 (``PANEL``),
+and a 240×240 panel gets the same design, narrower.
+
+An Overlay can sit on top of any screen: the Hold overlay inside the glass, or
+the toast after a Language change, which turns the chip green and puts the
+new Language's name in the hint's place. Shutdown has two screens of its own:
+"Turning off…", then black.
+
+Idle and No match can be drawn over a Preview picture the size of the glass
+(``preview_size``). Their shell, and their reticle and text in a transparent
+layer, are drawn once per input and kept; each picture then costs a composite
+and two pastes on a Pi 3B+, not a full redraw. The reticle and text have a dark
+edge so they stay readable over any picture. No match is always that layer,
+over the plain glass when there is no picture, so it looks the same either way.
 """
 
 import io
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import cache, partial
+from functools import cache
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -31,25 +48,43 @@ from PIL import Image, ImageDraw, ImageFont
 from pokedex.dex import Entry, EntryType
 from pokedex.language import Language
 from pokedex.recognition import Cause
-from pokedex.strings import PROJECT_NAME, STRINGS
+from pokedex.strings import PROJECT_NAME, STRINGS, UiText
 
-SIZE = 240
-TOP_BAR = 24
-FOOTER = 26
-MARGIN = 10
+type Panel = tuple[int, int]  # width, height
+PANEL: Panel = (320, 240)  # the reference panel
 
-BACKGROUND = "#0d1117"
+# The shell around the glass.
+SHELL_TOP = 40
+SHELL_BOTTOM = 30
+SHELL_SIDE = 8
+
+BACKGROUND = "#0d1117"  # the glass
 INK = "#e6edf3"
 DIM = "#8b949e"
-RULE = "#21262d"
 CHIP = "#30363d"
-PANEL = "#161b22"
+PANEL_FILL = "#161b22"
 GREEN = "#2ea043"
 AMBER = "#d29922"
 RED = "#f85149"
 OFF = "#000000"
+WHITE = "#ffffff"
 
-ARTWORK = 120  # the Card's Artwork fits in a square this size
+SHELL = "#b8262f"
+SHELL_DARK = "#7d151c"
+SHELL_INK = "#ffe9ea"
+GRILLE = "#4d0d12"
+GLASS_EDGE = "#1a0507"
+LENS_RIM = "#f2f2f2"
+LENS = "#3c9be0"
+LENS_SHINE = "#d8eeff"
+LCD = "#b9cf8e"
+LCD_INK = "#1d3417"
+
+# The three LEDs, left to right: (lit, unlit).
+LEDS = (("#ff4d4d", "#5a1418"), ("#ffc93c", "#5a4114"), ("#5ee36a", "#1d4a22"))
+RED_LED, AMBER_LED, GREEN_LED = 0, 1, 2
+
+ARTWORK = 120  # the biggest the Card ever draws the Artwork; Prefetch stores it this size
 
 # Badge colour per type, by PokeAPI's type key. A key not listed gets OTHER_TYPE.
 TYPE_COLOURS = {
@@ -73,7 +108,7 @@ TYPE_COLOURS = {
     "fairy": "#ef70ef",
 }
 OTHER_TYPE = "#68a090"
-# A badge too close to the background gets an outline, or it would vanish.
+# A badge too close to the glass gets an outline, or it would vanish.
 TYPE_OUTLINES = {"dark": DIM}
 DARK_TEXT = "#141414"
 
@@ -108,7 +143,7 @@ class Card:
     An Uncertain match has an amber "?" after the name. An Entry whose Form the
     Dex did not know has a small "Form unknown" note under the types.
 
-    While its Reading is in progress the footer says so ("Loading voice…" while
+    While its Reading is in progress the hint says so ("Loading voice…" while
     the Voice loads, "Reading…" after), then "Press to go back" (to Idle).
     """
 
@@ -119,7 +154,7 @@ class Card:
 
 @dataclass(frozen=True)
 class NoMatchMessage:
-    """No match: the Scan found no Species. "?" in amber."""
+    """No match: the Scan found no Species."""
 
 
 @dataclass(frozen=True)
@@ -154,10 +189,22 @@ class HoldOverlay:
 
 @dataclass(frozen=True)
 class LanguageToast:
-    """Just after a Hold: the new Active Language's name, over the footer."""
+    """Just after a Hold: the new Active Language's name, in the hint's place."""
 
 
 type Overlay = HoldOverlay | LanguageToast
+
+
+def glass(panel: Panel = PANEL) -> tuple[int, int, int, int]:
+    """The glass's box on the panel: left, top, right, bottom (right and bottom excluded)."""
+    width, height = panel
+    return SHELL_SIDE, SHELL_TOP, width - SHELL_SIDE, height - SHELL_BOTTOM
+
+
+def preview_size(panel: Panel = PANEL) -> tuple[int, int]:
+    """The size of a Preview picture: the glass's."""
+    left, top, right, bottom = glass(panel)
+    return right - left, bottom - top
 
 
 def render(
@@ -166,189 +213,386 @@ def render(
     overlay: Overlay | None = None,
     voice_loading: bool = False,
     preview: Image.Image | None = None,
+    panel: Panel = PANEL,
 ) -> Image.Image:
-    """``preview``, a ``SIZE``×``SIZE`` picture, is drawn under Idle and No match when
-    there is no Overlay; every other screen ignores it."""
-    if preview is not None and overlay is None:
-        match state:
-            case Idle():
-                layer = _idle_layer(language, voice_loading)
-                return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
-            case NoMatchMessage():
-                layer = _no_match_layer(language, voice_loading)
-                return Image.alpha_composite(preview.convert("RGBA"), layer).convert("RGB")
+    """``preview``, a picture of ``preview_size(panel)``, is drawn under Idle and No match
+    when there is no Overlay; every other screen ignores it. A picture of another size
+    is cropped and scaled to fit."""
+    if isinstance(state, Off):
+        return Image.new("RGB", panel, OFF)
     text = STRINGS[language]
-    image = Image.new("RGB", (SIZE, SIZE), BACKGROUND)
+    toast = isinstance(overlay, LanguageToast)
+    dex_number = state.entries[language].dex_number if isinstance(state, Card) else None
+    shell = _shell(
+        panel,
+        language,
+        led=RED_LED if isinstance(overlay, HoldOverlay) else _led(state),
+        busy=voice_loading,
+        dex_number=dex_number,
+        hint=None if toast else _hint(state, text, voice_loading),
+        toast=toast,
+    )
+    image = shell.copy()
+    left, top, _, _ = glass(panel)
+    size = preview_size(panel)
+    match state:
+        case Idle() | NoMatchMessage() if preview is not None and overlay is None:
+            picture = _fit(preview, size).convert("RGBA")
+            image.paste(Image.alpha_composite(picture, _layer(state, language, size)), (left, top))
+            return image
+        case NoMatchMessage():
+            content = Image.new("RGBA", size, BACKGROUND)
+            content.alpha_composite(_layer(state, language, size))
+            content = content.convert("RGB")
+        case _:
+            content = Image.new("RGB", size, BACKGROUND)
+            _content(content, state, language, text)
+    if isinstance(overlay, HoldOverlay):
+        _hold(content, overlay, text)
+    image.paste(content, (left, top))
+    return image
+
+
+# ---- the shell ----
+
+
+def _led(state: ScreenState) -> int:
+    match state:
+        case ScanInProgress() | NoMatchMessage():
+            return AMBER_LED
+        case ScanFailureMessage() | ShuttingDown():
+            return RED_LED
+        case _:
+            return GREEN_LED
+
+
+type _Hint = tuple[str, str | None]  # the words, and "speaking" / "quiet" for a loudspeaker
+
+
+def _hint(state: ScreenState, text: UiText, voice_loading: bool) -> _Hint | None:
+    match state:
+        case Idle():
+            return text.press_to_scan, None
+        case NoMatchMessage() | ScanFailureMessage():
+            return text.press_to_try_again, None
+        case Card(reading=False):
+            return text.press_to_go_back, None
+        case Card() if voice_loading:
+            return text.loading_voice, "quiet"
+        case Card():
+            return text.reading, "speaking"
+        case _:
+            return None
+
+
+@cache
+def _shell(
+    panel: Panel,
+    language: Language,
+    *,
+    led: int,
+    busy: bool,
+    dex_number: int | None,
+    hint: _Hint | None,
+    toast: bool,
+) -> Image.Image:
+    """Everything but the glass's content. Drawn once per input."""
+    width, height = panel
+    image = Image.new("RGB", panel, SHELL)
     draw = ImageDraw.Draw(image)
-    top_bar = partial(_top_bar, draw, language, busy=voice_loading)
+    strip = height - SHELL_BOTTOM
+    draw.rectangle([(0, strip), (width, height)], fill=SHELL_DARK)
+
+    # The lens, with a highlight, and the LEDs beside it.
+    draw.ellipse([(8, 5), (38, 35)], fill=LENS_RIM)
+    draw.ellipse([(11, 8), (35, 32)], fill=LENS)
+    draw.ellipse([(16, 12), (24, 20)], fill=LENS_SHINE)
+    for i, (lit, unlit) in enumerate(LEDS):
+        x = 52 + i * 16
+        draw.ellipse(
+            [(x - 5, 15), (x + 5, 25)], fill=lit if i == led else unlit, outline=SHELL_DARK
+        )
+
+    # The Language chip, and the Dex number left of it.
+    font = _font(14, bold=True)
+    label = f"{language.upper()} …" if busy else language.upper()
+    chip_width = font.getlength(label) + 14
+    right = width - 10
+    draw.rounded_rectangle(
+        [(right - chip_width, 10), (right, 30)], radius=4, fill=GREEN if toast else SHELL_DARK
+    )
+    draw.text((right - chip_width / 2, 20), label, font=font, fill=WHITE, anchor="mm")
+    if dex_number is not None:
+        number = f"N° {dex_number:03d}"
+        draw.text((right - chip_width - 10, 20), number, font=font, fill=WHITE, anchor="rm")
+
+    # The glass's dark edge.
+    left, top, glass_right, bottom = glass(panel)
+    draw.rounded_rectangle(
+        [(left - 3, top - 3), (glass_right + 2, bottom + 2)], radius=8, fill=GLASS_EDGE
+    )
+
+    # The bottom strip: a speaker grille on the right, the hint or the toast on the left.
+    grille = width - 52
+    for i in range(4):
+        x = grille + i * 10
+        draw.rounded_rectangle([(x, height - 22), (x + 5, height - 8)], radius=2, fill=GRILLE)
+    middle = height - SHELL_BOTTOM // 2
+    room = grille - 10 - 14
+    if toast:
+        name = STRINGS[language].language_name
+        font = _font_to_fit(name, room - 20)
+        pill = font.getlength(name) + 20
+        draw.rounded_rectangle([(10, middle - 11), (10 + pill, middle + 11)], radius=11, fill=GREEN)
+        draw.text((20, middle), name, font=font, fill=WHITE, anchor="lm")
+    elif hint is not None:
+        words, speaker = hint
+        x = 14
+        if speaker is not None:
+            icon = _speaker(waves=speaker == "speaking", colour=WHITE)
+            icon.draw(draw, x, middle)
+            x += 24
+        font = _font_to_fit(words, grille - 10 - x)
+        draw.text((x, middle), words, font=font, fill=SHELL_INK, anchor="lm")
+    return image
+
+
+@dataclass(frozen=True)
+class _Icon:
+    width: int
+    draw: Callable[[ImageDraw.ImageDraw, int, int], None]  # gets the left x and the middle y
+
+
+def _speaker(waves: bool, colour: str) -> _Icon:
+    """A small loudspeaker; with sound waves while it speaks."""
+
+    def draw_speaker(draw: ImageDraw.ImageDraw, x: int, y: int) -> None:
+        draw.rectangle([(x, y - 2), (x + 3, y + 2)], fill=colour)
+        draw.polygon([(x + 3, y - 2), (x + 8, y - 6), (x + 8, y + 6), (x + 3, y + 2)], fill=colour)
+        if waves:
+            for radius in (4, 8):
+                box = [(x + 8 - radius, y - radius), (x + 8 + radius, y + radius)]
+                draw.arc(box, start=-45, end=45, fill=colour, width=2)
+
+    return _Icon(17 if waves else 9, draw_speaker)
+
+
+# ---- the glass's content ----
+
+
+def _content(image: Image.Image, state: ScreenState, language: Language, text: UiText) -> None:
+    """Draw a screen's content on ``image``, a glass-sized picture. Not Idle or No match
+    over a Preview, nor Off."""
+    draw = ImageDraw.Draw(image)
+    width, height = image.size
+    middle = width // 2
     match state:
         case StartingUp():
-            top_bar()
-            _body(
+            _stack(
                 draw,
                 [
-                    _text(PROJECT_NAME, _font(22, bold=True), INK),
+                    _text(PROJECT_NAME, _font(22, bold=True), INK, width),
                     _gap(10),
-                    _text(text.starting, _font(18), INK),
-                    _gap(14),
-                    _text(text.recognition_online, _font(14), DIM),
+                    _text(text.starting, _font(18), INK, width),
+                    _gap(12),
+                    _text(text.recognition_online, _font(14), DIM, width),
                 ],
+                height,
             )
-        case Idle():
-            top_bar()
-            _body(
-                draw,
-                [
-                    _reticle(GREEN),
-                    _gap(16),
-                    _text(text.point_at, _font(20, bold=True), INK),
-                ],
+        case Idle():  # without a Preview picture
+            image.paste(
+                _layer(state, language, image.size), (0, 0), _layer(state, language, image.size)
             )
-            _footer(draw, text.press_to_scan)
         case ScanInProgress(ScanStep.CAPTURE):
-            top_bar()
-            _body(
-                draw,
-                [
-                    _reticle(AMBER),
-                    _gap(16),
-                    _text(text.hold_still, _font(20, bold=True), INK),
-                ],
-            )
+            # The reticle stays where Idle has it.
+            top = _reticle_top(language, image.size)
+            _reticle(middle, AMBER).draw(draw, top)
+            below = top + _reticle(middle, AMBER).height + 12
+            _text(text.hold_still, _font(19, bold=True), INK, width).draw(draw, below)
         case ScanInProgress(ScanStep.RECOGNITION):
-            top_bar()
-            _body(
+            _stack(
                 draw,
                 [
-                    _dots(AMBER),
+                    _dots(middle, AMBER),
                     _gap(16),
-                    _text(text.looking, _font(20, bold=True), INK),
+                    _text(text.looking, _font(19, bold=True), INK, width),
                 ],
+                height,
             )
-        case Card(entries, uncertain, reading):
-            entry = entries[language]
-            note = [_gap(4), _text(text.form_unknown, _font(12), DIM)] if entry.form_unknown else []
-            top_bar(dex_number=entry.dex_number)
-            _body(
-                draw,
-                [
-                    # Smaller Artwork when there is a note, so everything fits.
-                    _artwork(image, entry.artwork, ARTWORK - 20 if note else ARTWORK),
-                    _gap(4),
-                    _text(
-                        entry.name,
-                        _font(20, bold=True),
-                        INK,
-                        suffix=("?", AMBER) if uncertain else None,
-                    ),
-                    _gap(4),
-                    _badges(entry.types),
-                    *note,
-                ],
-            )
-            if not reading:
-                _footer(draw, text.press_to_go_back)
-            elif voice_loading:
-                _footer(draw, text.loading_voice, icon=_speaker(waves=False))
-            else:
-                _footer(draw, text.reading, icon=_speaker(waves=True))
-        case NoMatchMessage():
-            layer = _no_match_layer(language, voice_loading)
-            image.paste(layer, (0, 0), layer)
+        case Card(entries, uncertain):
+            _card(image, draw, entries[language], uncertain, text)
         case ScanFailureMessage(cause):
             failure = text.failures[cause]
-            top_bar()
-            _body(
+            _stack(
                 draw,
                 [
-                    _sign("!", RED),
-                    _gap(12),
-                    _text(failure.cause, _font(20, bold=True), INK),
+                    _sign(middle, "!", RED),
+                    _gap(10),
+                    _text(failure.cause, _font(20, bold=True), INK, width),
                     _gap(6),
-                    _text(failure.hint, _font(15), DIM),
+                    _text(failure.hint, _font(15), DIM, width),
                 ],
+                height,
             )
-            _footer(draw, text.press_to_try_again)
         case ShuttingDown():
-            top_bar()
-            _body(draw, [_text(text.turning_off, _font(20, bold=True), INK)])
-        case Off():
-            draw.rectangle([(0, 0), (SIZE, SIZE)], fill=OFF)
-    match overlay:
-        case HoldOverlay(next_language, percent):
-            _panel(
-                draw,
-                [
-                    _text(text.release_for, _font(15), DIM),
-                    _gap(4),
-                    _text(STRINGS[next_language].language_name, _font(24, bold=True), INK),
-                    _gap(16),
-                    _bar(percent, RED),
-                    _gap(8),
-                    _text(text.keep_holding, _font(13), DIM),
-                ],
-            )
-        case LanguageToast():
-            _toast(draw, text.language_name)
-    return image
+            _stack(draw, [_text(text.turning_off, _font(20, bold=True), INK, width)], height)
+
+
+def _card(
+    image: Image.Image, draw: ImageDraw.ImageDraw, entry: Entry, uncertain: bool, text: UiText
+) -> None:
+    """Artwork left, name and types right, the Description on an LCD strip under them."""
+    width, height = image.size
+    wide = width >= 280
+    pad = 6
+    art_size = 84 if wide else 64
+    column_left = pad + art_size + 12
+    column_width = width - column_left - 8
+    column = [
+        _text(
+            entry.name,
+            _font(21 if wide else 18, bold=True),
+            INK,
+            column_width,
+            left=column_left,
+            align="left",
+            suffix=("?", AMBER) if uncertain else None,
+        ),
+        _gap(4),
+        _badges(entry.types, column_left, column_width),
+    ]
+    if entry.form_unknown:
+        column += [
+            _gap(4),
+            _text(text.form_unknown, _font(12), DIM, column_width, left=column_left, align="left"),
+        ]
+    column_height = sum(block.height for block in column)
+    top_height = max(art_size + 2 * pad, column_height + 2 * pad)
+
+    art = Image.open(io.BytesIO(entry.artwork)).convert("RGBA")
+    art.thumbnail((art_size, art_size))
+    image.paste(
+        art,
+        (pad + (art_size - art.width) // 2, (top_height - art.height) // 2),
+        art,
+    )
+    _stack(draw, column, top_height)
+
+    strip = (pad, top_height, width - pad, height - pad)
+    if entry.description and strip[3] - strip[1] >= 24:
+        _lcd(draw, strip, entry.description, _font(14 if wide else 13, bold=True))
+
+
+def _lcd(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    description: str,
+    font: ImageFont.FreeTypeFont,
+) -> None:
+    """The Description on a pale green strip: the lines that fit, "…" when cut."""
+    left, top, right, bottom = box
+    draw.rounded_rectangle([(left, top), (right - 1, bottom - 1)], radius=4, fill=LCD)
+    inner = right - left - 16
+    lines = _wrap(description, font, inner)
+    line_height = _line_height(font)
+    fit = max(1, (bottom - top - 8) // line_height)
+    if len(lines) > fit:
+        lines = lines[:fit]
+        last = lines[-1]
+        while last and font.getlength(f"{last}…") > inner:
+            last = last.rsplit(" ", 1)[0] if " " in last else last[:-1]
+        lines[-1] = f"{last.rstrip(' ,;:.')}…"
+    for i, line in enumerate(lines):
+        draw.text((left + 8, top + 5 + i * line_height), line, font=font, fill=LCD_INK)
+
+
+def _hold(image: Image.Image, overlay: HoldOverlay, text: UiText) -> None:
+    """A framed panel inside the glass, hiding the content under it."""
+    draw = ImageDraw.Draw(image)
+    width, height = image.size
+    inset = 20 if width >= 280 else 8
+    draw.rounded_rectangle(
+        [(inset, 8), (width - inset - 1, height - 9)],
+        radius=10,
+        fill=PANEL_FILL,
+        outline=AMBER,
+        width=2,
+    )
+    room = width - 2 * inset - 16
+    _stack(
+        draw,
+        [
+            _text(text.release_for, _font(15), DIM, room, left=inset + 8),
+            _gap(4),
+            _text(
+                STRINGS[overlay.next_language].language_name,
+                _font(24, bold=True),
+                INK,
+                room,
+                left=inset + 8,
+            ),
+            _gap(14),
+            _bar(width // 2, min(200, room - 20), overlay.percent, RED),
+            _gap(8),
+            _text(text.keep_holding, _font(13), DIM, room, left=inset + 8),
+        ],
+        height,
+    )
 
 
 # ---- Preview ----
 
-SCRIM = (13, 17, 23, 210)  # BACKGROUND, mostly opaque: the bands under text over a picture
 
+@cache
+def _layer(state: Idle | NoMatchMessage, language: Language, size: tuple[int, int]) -> Image.Image:
+    """Idle's or No match's content without a background, to lay over a Preview picture.
+    Drawn once per input.
 
-def _layer(language: Language, busy: bool) -> tuple[Image.Image, ImageDraw.ImageDraw]:
-    """A transparent screen with the top bar and dark bands under it and the footer."""
-    layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    No match's reticle is where Idle has it, so it does not jump when one gives way to
+    the other. No "?" in No match's message: on a Card it means an Uncertain match."""
+    text = STRINGS[language]
+    width, _ = size
+    layer = Image.new("RGBA", size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    draw.rectangle([(0, 0), (SIZE, TOP_BAR - 1)], fill=SCRIM)
-    draw.rectangle([(0, SIZE - FOOTER), (SIZE, SIZE)], fill=SCRIM)
-    _top_bar(draw, language, busy=busy)
-    return layer, draw
-
-
-@cache
-def _idle_layer(language: Language, busy: bool) -> Image.Image:
-    """Idle without its background, to lay over a Preview picture. Drawn once per input."""
-    text = STRINGS[language]
-    layer, draw = _layer(language, busy)
-    _body(
-        draw,
-        [
-            _reticle(GREEN, edge=True),
-            _gap(16),
-            _text(text.point_at, _font(20, bold=True), INK, edge=True),
-        ],
+    colour, words = (
+        (GREEN, text.point_at) if isinstance(state, Idle) else (AMBER, text.no_pokemon_found)
     )
-    _footer(draw, text.press_to_scan)
+    top = _reticle_top(language, size)
+    reticle = _reticle(width // 2, colour, edge=True)
+    reticle.draw(draw, top)
+    _text(words, _font(19, bold=True), INK, width, edge=True).draw(draw, top + reticle.height + 12)
     return layer
 
 
-@cache
-def _no_match_layer(language: Language, busy: bool) -> Image.Image:
-    """No match without a background: an amber reticle to aim again with, and the
-    message on a dark band under it. Drawn once per input.
-
-    The reticle is where Idle has it, so it does not jump when one gives way to
-    the other."""
-    text = STRINGS[language]
-    layer, draw = _layer(language, busy)
-    idle_text = _text(text.point_at, _font(20, bold=True), INK)
-    _, below_reticle, _ = _body(
-        draw, [_reticle(AMBER, edge=True), _gap(16), _gap(idle_text.height)]
-    )
-    # No "?": on a Card it means an Uncertain match.
-    message = _text(text.no_pokemon_found, _font(20, bold=True), INK)
-    _band(message).draw(draw, below_reticle + 8)
-    _footer(draw, text.press_to_try_again)
-    return layer
+def _reticle_top(language: Language, size: tuple[int, int]) -> int:
+    """Where Idle's reticle starts: Idle's reticle and words, centred in the glass."""
+    width, height = size
+    words = _text(STRINGS[language].point_at, _font(19, bold=True), INK, width)
+    return (height - _reticle(width // 2, GREEN).height - 12 - words.height) // 2
 
 
-def preview_from_yuv420(data: bytes, width: int, height: int) -> Image.Image:
+def _fit(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
+    """``picture`` cropped to the shape of ``size``, around its centre, and scaled to it."""
+    if picture.size == size:
+        return picture
+    return _crop_to(picture, size).resize(size, Image.Resampling.BILINEAR)
+
+
+def _crop_to(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
+    width, height = size
+    if picture.width * height > picture.height * width:  # wider than wanted
+        cropped = picture.height * width // height
+        left = (picture.width - cropped) // 2
+        return picture.crop((left, 0, left + cropped, picture.height))
+    cropped = picture.width * height // width
+    top = (picture.height - cropped) // 2
+    return picture.crop((0, top, picture.width, top + cropped))
+
+
+def preview_from_yuv420(data: bytes, width: int, height: int, size: tuple[int, int]) -> Image.Image:
     """A Preview picture from one planar YUV420 picture (Y, then U, then V, no padding).
 
-    The centre square, scaled to ``SIZE``×``SIZE``, in RGB.
+    Its centre, cropped to the shape of ``size`` and scaled to it, in RGB.
     """
     luma, chroma = width * height, (width // 2) * (height // 2)
     if len(data) != luma + 2 * chroma:
@@ -361,106 +605,10 @@ def preview_from_yuv420(data: bytes, width: int, height: int) -> Image.Image:
         for start in (luma, luma + chroma)
     )
     picture = Image.merge("YCbCr", (y, u, v)).convert("RGB")
-    side = min(width, height)
-    left, top = (width - side) // 2, (height - side) // 2
-    square = picture.crop((left, top, left + side, top + side))
-    return square if side == SIZE else square.resize((SIZE, SIZE), Image.Resampling.BILINEAR)
+    return _fit(picture, size)
 
 
-# ---- frame ----
-
-
-def _top_bar(
-    draw: ImageDraw.ImageDraw,
-    language: Language,
-    *,
-    busy: bool,
-    dex_number: int | None = None,
-) -> None:
-    """``busy`` adds "…" to the Language chip: a Voice is loading."""
-    font = _font(13)
-    draw.line([(0, TOP_BAR - 1), (SIZE, TOP_BAR - 1)], fill=RULE)
-    if dex_number is None:
-        draw.text((8, TOP_BAR // 2), "DEX", font=font, fill=DIM, anchor="lm")
-    else:
-        draw.text(
-            (8, TOP_BAR // 2),
-            f"#{dex_number:04d}",
-            font=_font(13, bold=True),
-            fill=INK,
-            anchor="lm",
-        )
-    label = f"{language.upper()} …" if busy else language.upper()
-    width = draw.textlength(label, font=font)
-    right = SIZE - 6
-    draw.rounded_rectangle([(right - width - 10, 4), (right, TOP_BAR - 5)], radius=3, outline=CHIP)
-    draw.text((right - 5, TOP_BAR // 2), label, font=font, fill=INK, anchor="rm")
-
-
-def _footer(draw: ImageDraw.ImageDraw, hint: str, icon: "_Icon | None" = None) -> None:
-    """The hint, centred; with an icon, the icon and the hint are centred together."""
-    top = SIZE - FOOTER
-    draw.line([(0, top), (SIZE, top)], fill=RULE)
-    font = _font(14)
-    middle = top + FOOTER // 2
-    if icon is None:
-        draw.text((SIZE // 2, middle), hint, font=font, fill=DIM, anchor="mm")
-        return
-    spacing = 6
-    left = (SIZE - icon.width - spacing - font.getlength(hint)) / 2
-    icon.draw(draw, round(left), middle)
-    draw.text((left + icon.width + spacing, middle), hint, font=font, fill=DIM, anchor="lm")
-
-
-@dataclass(frozen=True)
-class _Icon:
-    width: int
-    draw: Callable[[ImageDraw.ImageDraw, int, int], None]  # gets the left x and the middle y
-
-
-def _speaker(waves: bool) -> _Icon:
-    """A small loudspeaker; with sound waves while it speaks."""
-
-    def draw_speaker(draw: ImageDraw.ImageDraw, x: int, y: int) -> None:
-        draw.rectangle([(x, y - 2), (x + 3, y + 2)], fill=DIM)
-        draw.polygon([(x + 3, y - 2), (x + 8, y - 6), (x + 8, y + 6), (x + 3, y + 2)], fill=DIM)
-        if waves:
-            for radius in (4, 8):
-                box = [(x + 8 - radius, y - radius), (x + 8 + radius, y + radius)]
-                draw.arc(box, start=-45, end=45, fill=DIM, width=2)
-
-    return _Icon(17 if waves else 9, draw_speaker)
-
-
-# ---- overlays ----
-
-
-def _panel(draw: ImageDraw.ImageDraw, blocks: list["_Block"]) -> None:
-    """A framed panel over the whole body, hiding the screen under it, holding ``blocks``."""
-    inset = 6
-    draw.rounded_rectangle(
-        [(inset, TOP_BAR + inset), (SIZE - inset, SIZE - FOOTER - inset)],
-        radius=10,
-        fill=PANEL,
-        outline=AMBER,
-        width=2,
-    )
-    _body(draw, blocks)
-
-
-def _toast(draw: ImageDraw.ImageDraw, message: str) -> None:
-    """A green pill in place of the footer hint."""
-    font = _font(14, bold=True)
-    draw.rectangle([(0, SIZE - FOOTER + 1), (SIZE, SIZE)], fill=BACKGROUND)  # hide the hint
-    width = font.getlength(message) + 28
-    left, top, bottom = (SIZE - width) / 2, SIZE - FOOTER + 3, SIZE - 3
-    draw.rounded_rectangle(
-        [(left, top), (left + width, bottom)], radius=(bottom - top) // 2, fill=GREEN
-    )
-    draw.text((SIZE // 2, (top + bottom) // 2), message, font=font, fill="#ffffff", anchor="mm")
-
-
-# ---- body layout: a vertical stack of blocks, centred between bar and footer ----
+# ---- layout: a vertical stack of blocks, centred in the glass ----
 
 
 @dataclass(frozen=True)
@@ -469,16 +617,12 @@ class _Block:
     draw: Callable[[ImageDraw.ImageDraw, int], None]  # gets the block's top y
 
 
-def _body(draw: ImageDraw.ImageDraw, blocks: list[_Block]) -> list[int]:
-    """Draw ``blocks``; return the top y of each."""
-    top, bottom = TOP_BAR, SIZE - FOOTER
-    y = top + (bottom - top - sum(b.height for b in blocks)) // 2
-    tops = []
+def _stack(draw: ImageDraw.ImageDraw, blocks: list[_Block], height: int) -> None:
+    """Draw ``blocks`` one under the other, centred between 0 and ``height``."""
+    y = (height - sum(b.height for b in blocks)) // 2
     for block in blocks:
         block.draw(draw, y)
-        tops.append(y)
         y += block.height
-    return tops
 
 
 def _gap(height: int) -> _Block:
@@ -489,48 +633,52 @@ def _text(
     text: str,
     font: ImageFont.FreeTypeFont,
     fill: str,
-    suffix: tuple[str, str] | None = None,
+    width: int,
     *,
+    left: int = 0,
+    align: str = "centre",
+    suffix: tuple[str, str] | None = None,
     edge: bool = False,
 ) -> _Block:
-    """Centred, wrapped text. ``suffix`` is a (glyph, colour) drawn after the last word.
+    """Text wrapped to ``width`` from ``left``, centred or left-aligned. ``suffix`` is a
+    (glyph, colour) drawn after the last word.
 
     ``edge`` puts a dark edge around the letters, for text over a Preview picture.
     """
+    margin = 10 if align == "centre" else 0
     glyph, glyph_fill = suffix or ("", fill)
-    lines = _wrap(f"{text} {glyph}" if glyph else text, font, SIZE - 2 * MARGIN)
-    ascent, descent = font.getmetrics()
-    line_height = ascent + descent
+    lines = _wrap(f"{text} {glyph}" if glyph else text, font, width - 2 * margin)
+    line_height = _line_height(font)
     stroke = {"stroke_width": 2, "stroke_fill": BACKGROUND} if edge else {}
 
     def draw_lines(draw: ImageDraw.ImageDraw, y: int) -> None:
         for i, line in enumerate(lines):
             top = y + i * line_height
-            if not glyph or i < len(lines) - 1:
-                draw.text((SIZE // 2, top), line, font=font, fill=fill, anchor="ma", **stroke)
-                continue
-            # The last line ends with the glyph: draw it as one line, in two colours.
-            head = line.removesuffix(glyph)
-            left = SIZE // 2 - font.getlength(line) / 2
-            draw.text((left, top), head, font=font, fill=fill, anchor="la", **stroke)
-            draw.text(
-                (left + font.getlength(head), top),
-                glyph,
-                font=font,
-                fill=glyph_fill,
-                anchor="la",
-                **stroke,
-            )
+            head = line.removesuffix(glyph) if glyph and i == len(lines) - 1 else line
+            if align == "centre":
+                x = left + width / 2 - font.getlength(line) / 2
+            else:
+                x = left
+            draw.text((x, top), head, font=font, fill=fill, anchor="la", **stroke)
+            if head != line:
+                draw.text(
+                    (x + font.getlength(head), top),
+                    glyph,
+                    font=font,
+                    fill=glyph_fill,
+                    anchor="la",
+                    **stroke,
+                )
 
     return _Block(line_height * len(lines), draw_lines)
 
 
-def _reticle(colour: str, *, edge: bool = False) -> _Block:
+def _reticle(middle: int, colour: str, *, edge: bool = False) -> _Block:
     """A ring with a dot. ``edge`` outlines both in dark, for a reticle over a Preview picture."""
-    radius, dot = 34, 4
+    radius, dot = 30, 4
 
     def draw_reticle(draw: ImageDraw.ImageDraw, y: int) -> None:
-        cx, cy = SIZE // 2, y + radius
+        cx, cy = middle, y + radius
         if edge:
             draw.ellipse(
                 [(cx - radius - 1, cy - radius - 1), (cx + radius + 1, cy + radius + 1)],
@@ -548,46 +696,36 @@ def _reticle(colour: str, *, edge: bool = False) -> _Block:
     return _Block(2 * radius + 1, draw_reticle)
 
 
-def _band(block: _Block, padding: int = 6) -> _Block:
-    """``block`` on a dark band across the screen, for text over a Preview picture."""
-
-    def draw_band(draw: ImageDraw.ImageDraw, y: int) -> None:
-        draw.rectangle([(0, y), (SIZE, y + block.height + 2 * padding - 1)], fill=SCRIM)
-        block.draw(draw, y + padding)
-
-    return _Block(block.height + 2 * padding, draw_band)
-
-
-def _sign(glyph: str, colour: str) -> _Block:
+def _sign(middle: int, glyph: str, colour: str) -> _Block:
     """A glyph in a filled disc, the size of the reticle: "!" for a Scan failure."""
-    radius = 34
+    radius = 30
 
     def draw_sign(draw: ImageDraw.ImageDraw, y: int) -> None:
-        cx, cy = SIZE // 2, y + radius
+        cx, cy = middle, y + radius
         draw.ellipse([(cx - radius, cy - radius), (cx + radius, cy + radius)], fill=colour)
-        draw.text((cx, cy), glyph, font=_font(44, bold=True), fill=BACKGROUND, anchor="mm")
+        draw.text((cx, cy), glyph, font=_font(40, bold=True), fill=BACKGROUND, anchor="mm")
 
     return _Block(2 * radius + 1, draw_sign)
 
 
-def _dots(colour: str) -> _Block:
+def _dots(middle: int, colour: str) -> _Block:
     """Three dots: thinking."""
     radius, spacing = 6, 24
 
     def draw_dots(draw: ImageDraw.ImageDraw, y: int) -> None:
         for i in (-1, 0, 1):
-            cx, cy = SIZE // 2 + i * spacing, y + radius
+            cx, cy = middle + i * spacing, y + radius
             draw.ellipse([(cx - radius, cy - radius), (cx + radius, cy + radius)], fill=colour)
 
     return _Block(2 * radius + 1, draw_dots)
 
 
-def _bar(percent: int, colour: str) -> _Block:
+def _bar(middle: int, width: int, percent: int, colour: str) -> _Block:
     """A horizontal bar, ``percent`` full from the left, on a dim track."""
-    width, height = 160, 8
+    height = 8
 
     def draw_bar(draw: ImageDraw.ImageDraw, y: int) -> None:
-        left = (SIZE - width) // 2
+        left = middle - width // 2
         draw.rounded_rectangle(
             [(left, y), (left + width, y + height)], radius=height // 2, fill=CHIP
         )
@@ -602,47 +740,46 @@ def _bar(percent: int, colour: str) -> _Block:
     return _Block(height + 1, draw_bar)
 
 
-def _badges(types: tuple[EntryType, ...]) -> _Block:
-    """One coloured pill per type, side by side, centred. Text is dark on light colours."""
+def _badges(types: tuple[EntryType, ...], left: int, width: int) -> _Block:
+    """One coloured pill per type, left-aligned, onto a second row if they do not fit.
+    Text is dark on light colours."""
     font = _font(12, bold=True)
     height, pad, spacing = 20, 10, 6
-    widths = [int(font.getlength(t.name)) + 2 * pad for t in types]
+    placed: list[tuple[EntryType, int, int, int]] = []  # type, x, row, width
+    x, row = left, 0
+    for entry_type in types:
+        badge = int(font.getlength(entry_type.name)) + 2 * pad
+        if x > left and x + badge > left + width:
+            x, row = left, row + 1
+        placed.append((entry_type, x, row, badge))
+        x += badge + spacing
+    rows = row + 1
 
     def draw_badges(draw: ImageDraw.ImageDraw, y: int) -> None:
-        x = (SIZE - sum(widths) - spacing * (len(types) - 1)) // 2
-        for entry_type, width in zip(types, widths, strict=True):
+        for entry_type, bx, brow, badge in placed:
+            by = y + brow * (height + spacing)
             colour = TYPE_COLOURS.get(entry_type.key, OTHER_TYPE)
-            ink = DARK_TEXT if _luminance(colour) > 150 else "#ffffff"
+            ink = DARK_TEXT if _luminance(colour) > 150 else WHITE
             draw.rounded_rectangle(
-                [(x, y), (x + width, y + height)],
+                [(bx, by), (bx + badge, by + height)],
                 radius=height // 2,
                 fill=colour,
                 outline=TYPE_OUTLINES.get(entry_type.key),
             )
             draw.text(
-                (x + width // 2, y + height // 2), entry_type.name, font=font, fill=ink, anchor="mm"
+                (bx + badge // 2, by + height // 2),
+                entry_type.name,
+                font=font,
+                fill=ink,
+                anchor="mm",
             )
-            x += width + spacing
 
-    return _Block(height + 1, draw_badges)
+    return _Block(rows * (height + spacing) - spacing + 1, draw_badges)
 
 
 def _luminance(colour: str) -> float:
     r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
     return 0.299 * r + 0.587 * g + 0.114 * b
-
-
-def _artwork(image: Image.Image, png: bytes, size: int = ARTWORK) -> _Block:
-    """The Entry's Artwork, centred, scaled down to fit a ``size`` square if needed."""
-    art = Image.open(io.BytesIO(png)).convert("RGBA")
-    art.thumbnail((size, size))
-
-    def paste(draw: ImageDraw.ImageDraw, y: int) -> None:
-        left = (SIZE - art.width) // 2
-        top = y + (size - art.height) // 2
-        image.paste(art, (left, top), art)
-
-    return _Block(size, paste)
 
 
 def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
@@ -655,20 +792,21 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
     return lines
 
 
+def _line_height(font: ImageFont.FreeTypeFont) -> int:
+    ascent, descent = font.getmetrics()
+    return ascent + descent
+
+
+def _font_to_fit(text: str, width: float) -> ImageFont.FreeTypeFont:
+    """The shell's bold font, 14 px or smaller so ``text`` fits on one line in ``width``."""
+    for size in (14, 13, 12, 11):
+        font = _font(size, bold=True)
+        if font.getlength(text) <= width:
+            return font
+    return font
+
+
 @cache
 def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     name = "NotoSans-Bold.ttf" if bold else "NotoSans-Regular.ttf"
     return ImageFont.truetype(_FONTS / name, size, layout_engine=ImageFont.Layout.BASIC)
-
-
-def fit_to_panel(image: Image.Image, width: int, height: int) -> Image.Image:
-    """A screen centred on a panel of another size, with black around it.
-
-    The reference panel is 320×240, so a 240×240 screen gets a black band on
-    each side. A smaller panel shows the centre of the screen.
-    """
-    if image.size == (width, height):
-        return image
-    panel = Image.new("RGB", (width, height), "black")
-    panel.paste(image, ((width - image.width) // 2, (height - image.height) // 2))
-    return panel

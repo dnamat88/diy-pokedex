@@ -58,7 +58,14 @@ def main(argv: list[str] | None = None) -> int:
 def run(config: Config, *, first_screen_only: bool = False) -> int:
     """Draw Starting up at once, then wire the real adapters and run the app forever."""
     display = St7789Display(config.display)
-    display.show(screens.render(screens.StartingUp(), config.language.boot, voice_loading=True))
+    display.show(
+        screens.render(
+            screens.StartingUp(),
+            config.language.boot,
+            voice_loading=True,
+            panel=config.display.size,
+        )
+    )
     elapsed = since_process_start()
     shown = f"{elapsed:.2f} s" if elapsed is not None else "?"
     log.info("first screen %s after process start", shown)
@@ -171,7 +178,7 @@ def real_ports(config: Config, display: Display) -> Ports:
 
     clock = MonotonicClock()
     return Ports(
-        camera=PiCamera(),
+        camera=PiCamera(screens.preview_size(config.display.size)),
         display=display,
         button=GpioButton(config.button, clock),
         speaker=AplaySpeaker(config.audio.device),

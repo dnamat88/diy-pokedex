@@ -189,7 +189,12 @@ class App:
                         self._preview_picture = None
                     picture = self._preview_picture if preview else None
                     image = screens.render(
-                        screen, language, overlay, voice_loading, preview=picture
+                        screen,
+                        language,
+                        overlay,
+                        voice_loading,
+                        preview=picture,
+                        panel=self._config.display.size,
                     )
                     self._ports.display.show(image)
                     self._shown = effect
@@ -250,7 +255,12 @@ class App:
             return
         self._preview_picture = picture
         image = screens.render(
-            shown.screen, shown.language, shown.overlay, shown.voice_loading, preview=picture
+            shown.screen,
+            shown.language,
+            shown.overlay,
+            shown.voice_loading,
+            preview=picture,
+            panel=self._config.display.size,
         )
         self._ports.display.show(image)
         self._ask_for_preview(self._ports.clock.now())  # without waiting for the next Tick
