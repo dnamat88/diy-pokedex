@@ -11,13 +11,24 @@ and a rerun skips them. Once every Species is in, the Dex is marked complete
 and a rerun does nothing at all. A Dex with another schema version is thrown
 away and rebuilt from scratch, never migrated.
 
-Every request is followed by a short pause, to be polite to a free service.
+A few Species are fetched at once (``WORKERS``), because the time goes on
+waiting for PokeAPI, not on the Pi's CPU. Workers fetch and shrink; only the
+calling thread writes to the Dex, in whatever order Species finish, and resume
+goes by which Species are stored. The first failure stops the run: Species
+already fetched are still committed, the rest are not started.
+
+To stay polite to a free service, every request first waits for a short
+pause that all workers share, so requests start one at a time, at most one
+every ``PACE_S``, the same ceiling as fetching one Species at a time.
 """
 
 import io
 import re
 import sys
+import threading
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, TextIO
@@ -30,7 +41,8 @@ from pokedex.language import Language
 from pokedex.ports import Clock, PokeAPI
 from pokedex.screens import ARTWORK
 
-PACE_S = 0.1  # pause after every request
+PACE_S = 0.1  # pause before every request, shared by all workers
+WORKERS = 4  # Species fetched at once
 
 # Suffixes of PokeAPI variety names (the part after the Species name) that are only
 # cosmetic: costumes, colours, sizes, totem sizes, ability or battle-mode twins.
@@ -103,14 +115,31 @@ def prefetch(
         done = writer.species_numbers()
         if on_progress:
             on_progress(len(done), total)
-        for dex_number in range(1, total + 1):
-            if dex_number in done:
-                continue
-            _add_species(api, writer, dex_number)
-            writer.commit()
-            done.add(dex_number)
-            if on_progress:
-                on_progress(len(done), total)
+        todo = [n for n in range(1, total + 1) if n not in done]
+        failure: BaseException | None = None
+        with ThreadPoolExecutor(WORKERS, thread_name_prefix="prefetch") as pool:
+            futures: list[Future[_Species]] = [pool.submit(_fetch_species, api, n) for n in todo]
+            try:
+                for future in as_completed(futures):
+                    if future.cancelled():
+                        continue
+                    if (error := future.exception()) is not None:
+                        if failure is None:  # stop: start no more, keep what finishes
+                            failure = error
+                            for pending in futures:
+                                pending.cancel()
+                        continue
+                    species = future.result()
+                    _write_species(writer, species)
+                    writer.commit()
+                    done.add(species.dex_number)
+                    if on_progress:
+                        on_progress(len(done), total)
+            finally:  # Ctrl-C included: start no more Species
+                for pending in futures:
+                    pending.cancel()
+        if failure is not None:
+            raise failure
         writer.mark_complete()
 
 
@@ -167,44 +196,85 @@ class ProgressBar:
 
 
 class _PacedAPI:
-    """PokeAPI with a pause after every request, and lookups it has already made kept."""
+    """PokeAPI with a shared pause before every request, and lookups already made kept.
+
+    Safe to call from several workers at once.
+    """
 
     def __init__(self, pokeapi: PokeAPI, clock: Clock) -> None:
         self._api = pokeapi
         self._clock = clock
+        self._turn = threading.Lock()  # one pause at a time: requests start one by one
+        self._lookups = threading.Lock()  # a shared lookup is fetched once
         self._type_names: dict[str, dict[str, str]] = {}
         self._version_group: dict[str, str] = {}
         self._group_order: dict[str, int] = {}
 
     def resource(self, path: str) -> dict[str, Any]:
-        try:
-            return self._api.resource(path)
-        finally:
-            self._clock.sleep(PACE_S)
+        self._wait_turn()
+        return self._api.resource(path)
 
     def artwork(self, url: str) -> bytes:
-        try:
-            return self._api.artwork(url)
-        finally:
+        self._wait_turn()
+        return self._api.artwork(url)
+
+    def _wait_turn(self) -> None:
+        with self._turn:
             self._clock.sleep(PACE_S)
 
     def type_names(self, key: str) -> dict[str, str]:
-        if key not in self._type_names:
-            self._type_names[key] = _names(self.resource(f"type/{key}")["names"])
-        return self._type_names[key]
+        with self._lookups:
+            if key not in self._type_names:
+                self._type_names[key] = _names(self.resource(f"type/{key}")["names"])
+            return self._type_names[key]
 
     def version_order(self, version: str) -> int:
         """When a game version came out, as PokeAPI orders version groups."""
-        if version not in self._version_group:
-            version_group = self.resource(f"version/{version}")["version_group"]
-            self._version_group[version] = version_group["name"]
-        group = self._version_group[version]
-        if group not in self._group_order:
-            self._group_order[group] = self.resource(f"version-group/{group}")["order"]
-        return self._group_order[group]
+        with self._lookups:
+            if version not in self._version_group:
+                version_group = self.resource(f"version/{version}")["version_group"]
+                self._version_group[version] = version_group["name"]
+            group = self._version_group[version]
+            if group not in self._group_order:
+                self._group_order[group] = self.resource(f"version-group/{group}")["order"]
+            return self._group_order[group]
 
 
-def _add_species(api: _PacedAPI, writer: DexWriter, dex_number: int) -> None:
+@dataclass(frozen=True)
+class _Entry:
+    form: str | None
+    language: Language
+    name: str
+    types: tuple[EntryType, ...]
+    description: str | None
+    artwork_png: bytes
+
+
+@dataclass(frozen=True)
+class _Species:
+    """One Species as fetched, ready to write to the Dex in one go."""
+
+    dex_number: int
+    english: str
+    entries: tuple[_Entry, ...]
+
+
+def _write_species(writer: DexWriter, species: _Species) -> None:
+    writer.add_species(species.dex_number, species.english)
+    for entry in species.entries:
+        writer.add_entry(
+            species.dex_number,
+            entry.form,
+            entry.language,
+            name=entry.name,
+            types=entry.types,
+            description=entry.description,
+            artwork_png=entry.artwork_png,
+        )
+
+
+def _fetch_species(api: _PacedAPI, dex_number: int) -> _Species:
+    """Everything the Dex keeps about one Species. Runs on a worker; never touches the Dex."""
     species = api.resource(f"pokemon-species/{dex_number}")
     names = _names(species["names"])
     english = names.get(Language.EN, species["name"])
@@ -213,7 +283,7 @@ def _add_species(api: _PacedAPI, writer: DexWriter, dex_number: int) -> None:
         lang: choose_description(species["flavor_text_entries"], lang, api.version_order)
         for lang in Language
     }
-    writer.add_species(dex_number, english)
+    entries: list[_Entry] = []
     for variety in species["varieties"]:
         variety_name = variety["pokemon"]["name"]
         if variety["is_default"]:
@@ -226,9 +296,8 @@ def _add_species(api: _PacedAPI, writer: DexWriter, dex_number: int) -> None:
         types = sorted(pokemon["types"], key=lambda t: t["slot"])
         art = _card_artwork(api, pokemon)
         entry_names = species_names if form is None else _form_names(api, pokemon, species_names)
-        for lang in Language:
-            writer.add_entry(
-                dex_number,
+        entries.extend(
+            _Entry(
                 form,
                 lang,
                 name=entry_names[lang],
@@ -240,6 +309,9 @@ def _add_species(api: _PacedAPI, writer: DexWriter, dex_number: int) -> None:
                 description=descriptions[lang] if form is None else None,
                 artwork_png=art,
             )
+            for lang in Language
+        )
+    return _Species(dex_number, english, tuple(entries))
 
 
 def _form_names(

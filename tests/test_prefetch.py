@@ -3,8 +3,11 @@
 import io
 import json
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -23,7 +26,7 @@ from pokedex.prefetch import (
 )
 from pokedex.recognition import Match, recognise
 from pokedex.screens import ARTWORK
-from tests.fakes import FakePokeAPI, FakePorts, FakeVision, sentences
+from tests.fakes import WAIT_S, FakePokeAPI, FakePorts, FakeVision, sentences
 from tests.harness import boot_to_idle, press, running
 from tests.pokeapi_fixtures import (
     MOSSLING,
@@ -322,11 +325,51 @@ def test_a_damaged_dex_file_is_rebuilt(data_dir: Path) -> None:
 # Pacing and progress
 
 
-def test_every_request_is_followed_by_a_pause(data_dir: Path) -> None:
+def test_every_request_waits_for_a_pause(data_dir: Path) -> None:
     api = fake_pokeapi()
     clock = InstantClock()
     prefetch(api, data_dir, clock)
     assert clock.slept == [PACE_S] * len(api.requests)
+
+
+def test_species_are_fetched_at_the_same_time(data_dir: Path) -> None:
+    api = fake_pokeapi()
+    both_asked = threading.Barrier(2, timeout=WAIT_S)  # one at a time would wait forever
+    fetch = api.resource
+
+    def resource(path: str) -> dict[str, Any]:
+        if path in ("pokemon-species/1", "pokemon-species/2"):
+            both_asked.wait()
+        return fetch(path)
+
+    api.resource = resource  # type: ignore[method-assign]
+    run(api, data_dir)
+    assert Dex(data_dir).find("Pebblet") == PEBBLET
+
+
+def test_the_pause_is_shared_so_requests_start_one_at_a_time(data_dir: Path) -> None:
+    class OverlapClock(InstantClock):
+        """Records how many threads were pausing at once."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self._lock = threading.Lock()
+            self.pausing = 0
+            self.most_at_once = 0
+
+        def sleep(self, seconds: float) -> None:
+            with self._lock:
+                self.slept.append(seconds)
+                self.pausing += 1
+                self.most_at_once = max(self.most_at_once, self.pausing)
+            time.sleep(0.002)  # real time, so an overlap would show
+            with self._lock:
+                self.pausing -= 1
+
+    clock = OverlapClock()
+    prefetch(fake_pokeapi(), data_dir, clock)
+    assert clock.most_at_once == 1
+    assert len(clock.slept) > SPECIES_COUNT
 
 
 def test_shared_lookups_are_fetched_once(data_dir: Path) -> None:
