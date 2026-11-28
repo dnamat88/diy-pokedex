@@ -140,7 +140,7 @@ chmod +x .venv/bin/pip .venv/bin/python
     calls = [line.split(" [")[0] for line in (bootstrap / "sudo.log").read_text().splitlines()]
     assert calls == [
         "venv -m venv --system-site-packages .venv",
-        "pip install --require-hashes -r requirements.lock",
+        "pip install --require-hashes --no-warn-conflicts -r requirements.lock",
         "python -m pokedex setup --preset free",
         "python -m pokedex setup --preset free",
     ]

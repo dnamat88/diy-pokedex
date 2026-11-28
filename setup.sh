@@ -126,7 +126,10 @@ if [[ ! -x $VENV/bin/python ]] ||
 fi
 wanted=$(sha256sum "$LOCK" | cut -d' ' -f1)
 if [[ $(cat "$LOCK_STAMP" 2>/dev/null || true) != "$wanted" ]]; then
-    "$VENV/bin/pip" install --require-hashes -r "$LOCK" ||
+    # --no-warn-conflicts: pip would also check the system packages the venv sees
+    # (Raspberry Pi OS ships some with unmet dependencies, e.g. python3-typeshed)
+    # and print a red ERROR about them. The lock itself is resolved and hash-pinned.
+    "$VENV/bin/pip" install --require-hashes --no-warn-conflicts -r "$LOCK" ||
         fail "pip install failed: see the messages above"
     echo "$wanted" >"$LOCK_STAMP"
     ok "Python packages installed from $LOCK"
