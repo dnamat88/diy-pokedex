@@ -49,7 +49,7 @@ gpio_pin = 17  # BCM numbering; match your wiring. Wired to ground: pressed = lo
 
 [display]
 # The reference panel: a 2" ST7789 IPS display, 320×240. The screens are
-# 240×240 and are centred on it. A 240×240 panel: set width = height = 240.
+# drawn at the panel's size. A 240×240 panel: set width = height = 240.
 width = 320
 height = 240
 rotation = 180  # degrees: 0 | 180 (90 | 270 only on a square panel); tune on the device

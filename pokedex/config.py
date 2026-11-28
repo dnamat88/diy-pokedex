@@ -75,7 +75,7 @@ class ButtonConfig:
 
 @dataclass(frozen=True)
 class DisplayConfig:
-    """The ST7789 panel. The 240×240 screens are centred on a bigger panel."""
+    """The ST7789 panel. The screens are drawn at its size."""
 
     width: int
     height: int
@@ -87,6 +87,10 @@ class DisplayConfig:
     dc_pin: int  # BCM numbering, like every pin here
     reset_pin: int
     backlight_pin: int
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self.width, self.height
 
 
 @dataclass(frozen=True)

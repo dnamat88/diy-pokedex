@@ -22,37 +22,14 @@ from pokedex.adapters.speaker import AplaySpeaker
 from pokedex.adapters.synth import PiperSynth
 from pokedex.config import Config
 from pokedex.ports import AudioChunk
-from pokedex.screens import fit_to_panel
 from tests.fakes import WAIT_S, wait_until
 
-# --- fit_to_panel ----------------------------------------------------------------
 
-
-def screen() -> Image.Image:
-    """A 240×240 screen: red, with a white square in the top-left corner."""
-    image = Image.new("RGB", (240, 240), "red")
+def screen(size: tuple[int, int] = (320, 240)) -> Image.Image:
+    """A screen the size of the reference panel: red, with a white square in a corner."""
+    image = Image.new("RGB", size, "red")
     image.paste("white", (0, 0, 10, 10))
     return image
-
-
-def test_a_screen_is_centred_on_a_wider_panel_with_black_bands() -> None:
-    panel = fit_to_panel(screen(), 320, 240)
-    assert panel.size == (320, 240)
-    assert panel.getpixel((0, 120)) == panel.getpixel((319, 120)) == (0, 0, 0)
-    assert panel.getpixel((39, 120)) == (0, 0, 0)
-    assert panel.getpixel((40, 0)) == (255, 255, 255)  # the screen's corner, 40 px in
-    assert panel.getpixel((279, 239)) == (255, 0, 0)  # the screen's last pixel
-
-
-def test_a_screen_the_size_of_the_panel_is_unchanged() -> None:
-    image = screen()
-    assert fit_to_panel(image, 240, 240) is image
-
-
-def test_a_smaller_panel_shows_the_centre_of_the_screen() -> None:
-    panel = fit_to_panel(screen(), 200, 200)
-    assert panel.size == (200, 200)
-    assert panel.getcolors() == [(200 * 200, (255, 0, 0))]  # the white corner is cut off
 
 
 # --- Display ---------------------------------------------------------------------
@@ -158,19 +135,26 @@ def test_the_panel_is_brought_out_of_reset_before_the_driver_sets_it_up(
     assert fake_st7789.events == ["rst low", "rst high", "panel init"]
 
 
-def test_the_display_shows_each_screen_fitted_to_the_panel_and_opens_it_once(
+def test_the_display_sends_each_screen_whole_and_opens_the_panel_once(
     config: Config, fake_st7789: type[FakePanel]
 ) -> None:
     display = St7789Display(config.display)
     display.show(screen())
     display.show(screen())
     (panel,) = fake_st7789.made
-    # The first image fills the whole panel, black bands included.
+    # The first image goes through the driver.
     assert [image.size for image in panel.images] == [(320, 240)]
-    # After that only the centred 240×240 screen is sent, as pixel data (DC high).
-    assert panel.window == (40, 0, 279, 239)
+    # After that the whole panel is sent at once, as pixel data (DC high).
+    assert panel.window == (0, 0, 319, 239)
     assert panel.pins == (25, True)
-    assert panel.written == 240 * 240 * 2
+    assert panel.written == 320 * 240 * 2
+
+
+def test_the_display_refuses_a_screen_of_another_size(
+    config: Config, fake_st7789: type[FakePanel]
+) -> None:
+    with pytest.raises(ValueError, match="240×240 image for a 320×240 panel"):
+        St7789Display(config.display).show(screen((240, 240)))
 
 
 # --- Synth -----------------------------------------------------------------------

@@ -21,7 +21,6 @@ from pokedex.config import Config
 from pokedex.gestures import GestureDetector, Hold, LongHold, Press
 from pokedex.language import Language
 from pokedex.ports import ButtonEdge, Ports
-from pokedex.screens import SIZE
 
 STARTUP_BUDGET_S = 5.0
 GESTURE_WINDOW_S = 20.0
@@ -82,7 +81,7 @@ def selftest(
         return f"{seconds:.2f} s (budget {STARTUP_BUDGET_S:g} s)"
 
     def screen() -> str:
-        ports.display.show(pattern_screen())
+        ports.display.show(pattern_screen(config.display.size))
         if not interactive:
             return "test pattern shown (not checked by eye)"
         answer = ask("Do you see red, green, blue and white bars, with TOP at the top? [y/n] ")
@@ -174,13 +173,14 @@ def report_gestures(
     return seen
 
 
-def pattern_screen() -> Image.Image:
-    """Four colour bars and "TOP" at the top: wrong colours mean ``invert``,
-    "TOP" anywhere else means ``rotation``."""
-    image = Image.new("RGB", (SIZE, SIZE), "black")
+def pattern_screen(panel: tuple[int, int]) -> Image.Image:
+    """Four colour bars and "TOP" at the top, filling the panel: wrong colours mean
+    ``invert``, "TOP" anywhere else means ``rotation``."""
+    width, height = panel
+    image = Image.new("RGB", panel, "black")
     draw = ImageDraw.Draw(image)
-    bar = SIZE // len(TEST_BARS)
+    bar = width // len(TEST_BARS)
     for i, colour in enumerate(TEST_BARS):
-        draw.rectangle([(i * bar, 40), ((i + 1) * bar - 1, SIZE - 1)], fill=colour)
-    draw.text((SIZE // 2, 20), "TOP", fill="white", anchor="mm", font_size=28)
+        draw.rectangle([(i * bar, 40), ((i + 1) * bar - 1, height - 1)], fill=colour)
+    draw.text((width // 2, 20), "TOP", fill="white", anchor="mm", font_size=28)
     return image

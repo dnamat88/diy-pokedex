@@ -8,11 +8,11 @@ in reset) and never raises it, so a panel with RST wired shows nothing but its
 backlight. We pulse it, hold it high for the life of the process, and tell the
 driver there is no reset pin.
 
-The first image goes through the driver, which draws the whole panel (the
-black bands too). After that only the 240×240 screen is sent, in one
-``writebytes2`` call: about 28 ms instead of 56 ms on a Pi 3B+, which is what
-lets the Preview run at about 10 pictures per second (#68). The driver's own
-send turns every byte into a Python object and sends the unchanging bands.
+The screens are drawn at the panel's size. The first one goes through the
+driver; after that each is sent in one ``writebytes2`` call, which is what lets
+the Preview run at about 10 pictures per second (#68): the driver's own send
+turns every byte into a Python object. A 320×240 frame is about 37 ms on a
+Pi 3B+ this way (a 240×240 one was about 28 ms).
 """
 
 import time
@@ -20,7 +20,6 @@ import time
 from PIL.Image import Image
 
 from pokedex.config import DisplayConfig
-from pokedex.screens import fit_to_panel
 
 RESET_LOW_S = 0.01  # ST7789 datasheet: a reset pulse of at least 10 µs
 RESET_WAKE_S = 0.12  # and up to 120 ms before it takes commands
@@ -34,17 +33,16 @@ class St7789Display:
 
     def show(self, image: Image) -> None:
         c = self._config
+        if image.size != c.size:
+            raise ValueError(
+                f"a {image.width}×{image.height} image for a {c.width}×{c.height} panel"
+            )
         if self._panel is None:
             self._panel = self._open()
-            self._panel.display(fit_to_panel(image, c.width, c.height))
+            self._panel.display(image)
             return
-        if image.width > c.width or image.height > c.height:  # a smaller panel: centre only
-            self._panel.display(fit_to_panel(image, c.width, c.height))
-            return
-        # Centred, so the window is the same at 0° and 180°.
-        x0, y0 = (c.width - image.width) // 2, (c.height - image.height) // 2
         data = self._panel.image_to_data(image, c.rotation)
-        self._panel.set_window(x0, y0, x0 + image.width - 1, y0 + image.height - 1)
+        self._panel.set_window(0, 0, c.width - 1, c.height - 1)
         self._panel.set_pin(self._panel._dc, True)  # what follows is pixel data
         self._panel._spi.writebytes2(data)
 

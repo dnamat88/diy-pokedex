@@ -43,12 +43,12 @@ Then `sudo systemctl start pokedex`.
 ## 4. Using the device
 
 - [ ] After a reboot, "Starting…" and "Recognition by AI (online)" appear within 5 s of the service starting, then Idle.
-- [ ] Idle shows the Preview: what the camera sees, the right way up, smooth (about 10 pictures a second), with the ring, "Point at a Pokémon" and the footer readable over it. A Press answers as fast as with the Preview off.
+- [ ] Idle shows the Preview: what the camera sees, the right way up, smooth (about 10 pictures a second), with the ring and "Point at a Pokémon" readable over it, inside the dark glass of the red shell. A Press answers as fast as with the Preview off. The screens fill the panel: no black bands at the sides.
 - [ ] With a Camera Module 3, the Preview comes into focus by itself on a toy 10–20 cm away.
-- [ ] **Press** on a known toy or trading card: "Hold still…", "Looking…", then its Card; the Description is read aloud.
+- [ ] **Press** on a known toy or trading card: "Hold still…", "Looking…", then its Card, with the start of the Description on the green strip; the Description is read aloud. The LED at the top is amber during the Scan and green on the Card.
 - [ ] **Press during a Reading** stops it and goes back to Idle and its Preview; so does a Press on the Card after the Reading. A Press during "Looking…" is ignored.
 - [ ] Pointing at something that is not a Pokémon gives "No Pokémon found" over the Preview, the ring in orange in the same place as on Idle; a Press scans again at once; otherwise it returns to Idle after 3 s.
-- [ ] **Hold** (1–4 s): "Release for <Language>" while held; on release a toast with the new Language; the Card re-renders and the Reading restarts in that Language. The top bar chip shows "…" while the Voice loads.
+- [ ] **Hold** (1–4 s): "Release for <Language>" while held; on release a toast with the new Language; the Card re-renders and the Reading restarts in that Language. The Language chip at the top right shows "…" while the Voice loads.
 - [ ] A Reading heard before starts at once.
 - [ ] Wi-Fi off (unplug the router or `sudo nmcli radio wifi off`), Press: "!" and "No Wi-Fi", back to Idle after 10 s. Wi-Fi back on.
 - [ ] `sudo iw dev wlan0 get power_save` says `Power save: off`, also after a reboot. Left on and untouched for an hour (as between two games), it still answers SSH and a Press recognises.

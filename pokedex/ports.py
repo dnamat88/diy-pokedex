@@ -41,8 +41,8 @@ class Camera(Protocol):
     def preview(self) -> Image:
         """The next small picture of what the camera sees, for the Preview.
 
-        A ``SIZE``×``SIZE`` RGB image (``screens.SIZE``). Blocks until the camera
-        has one. May run while a Capture runs in another thread.
+        An RGB image the size of the screens' glass (``screens.preview_size``).
+        Blocks until the camera has one. May run while a Capture runs in another thread.
         """
         ...
 

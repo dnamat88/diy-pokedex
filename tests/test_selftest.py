@@ -78,7 +78,7 @@ def test_it_shows_the_pattern_and_speaks_one_sentence_per_voice(
     config: Config, ports: Ports, fakes: FakePorts
 ) -> None:
     run(config, ports)
-    assert fakes.display.shown[0].tobytes() == pattern_screen().tobytes()
+    assert fakes.display.shown[0].tobytes() == pattern_screen(config.display.size).tobytes()
     assert [model for model, _ in fakes.synth.loads] == [
         config.language.voices[lang].model for lang in config.language.voices
     ]
