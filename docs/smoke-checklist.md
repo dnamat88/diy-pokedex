@@ -9,7 +9,7 @@ Copy the list into the PR or release notes and tick it. Write down the measured 
 
 ## 1. Fresh install, timed (release only)
 
-- [ ] Back up anything on the SD card you want to keep, then flash it fresh: Raspberry Pi OS Lite (64-bit) with Raspberry Pi Imager.
+- [ ] Back up anything on the SD card you want to keep, then flash it fresh: Raspberry Pi OS Lite (64-bit) with Raspberry Pi Imager 2.0 or newer, from raspberrypi.com (not a Linux distribution package). Before putting the card in the Pi, check that `network-config` and `user-data` on `bootfs` hold your Wi-Fi and user, not only commented-out examples.
 - [ ] Follow the [README](../README.md) **word for word**, from [Install](../README.md#install). Note every step that is unclear, wrong or out of date, and fix the README.
 - [ ] Time it. Setup's summary shows the time of each phase, with the download phases (Packages, Python, Voices, Prefetch) totalled apart. **Budget: under 30 minutes** for everything else plus the time spent answering questions.
 - [ ] The first run stops at Interfaces with "Reboot needed"; after `sudo reboot` the rerun continues.
