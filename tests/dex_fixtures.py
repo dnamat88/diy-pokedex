@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from pokedex.dex import Dex, DexWriter, EntryType
+from pokedex.dex import Dex, DexWriter, Entry, EntryType
 from pokedex.language import Language
 
 MOSSLING = 42  # an invented Species, at an invented Dex number
@@ -45,6 +45,49 @@ FROSTIAN_ENTRIES = {
     Language.FR: ("Moussinet de Givre", (EntryType(FROST, "Givre"), EntryType(STONE, "Pierre"))),
     Language.IT: ("Muschietto Gelido", (EntryType(FROST, "Gelo"), EntryType(STONE, "Pietra"))),
 }
+
+
+# Long enough not to fit on the LCD strip, in every Language.
+LONG_DESCRIPTIONS = {
+    Language.EN: (
+        "It naps on warm rocks for hours. The moss on its back holds the morning dew, "
+        "and on dry days it sips it slowly. When scared it curls up and looks like a "
+        "green stone, so nobody walking by notices it."
+    ),
+    Language.FR: (
+        "Il fait la sieste sur les rochers chauds pendant des heures. La mousse de son "
+        "dos garde la rosée du matin, et les jours secs il la boit à petites gorgées. "
+        "Effrayé, il se roule en boule et ressemble à une pierre verte."
+    ),
+    Language.IT: (
+        "Sonnecchia sulle rocce calde per ore. Il muschio che gli cresce sul dorso "
+        "trattiene la rugiada del mattino, e nelle giornate secche la beve a piccoli "
+        "sorsi. Quando si spaventa si appallottola e sembra un sasso verde."
+    ),
+}
+LONG_NAMES = {Language.EN: "Mossling", Language.FR: "Moussinet", Language.IT: "Muschietto"}
+LONG_TYPE_NAMES = {
+    Language.EN: ("Leaf", "Stone"),
+    Language.FR: ("Feuille", "Pierre"),
+    Language.IT: ("Foglia", "Pietra"),
+}
+
+
+def long_mossling_entries() -> dict[Language, Entry]:
+    """Mossling with a Description too long for the Card's LCD strip, in every Language."""
+    return {
+        language: Entry(
+            MOSSLING,
+            LONG_NAMES[language],
+            (
+                EntryType(LEAF, LONG_TYPE_NAMES[language][0]),
+                EntryType(STONE, LONG_TYPE_NAMES[language][1]),
+            ),
+            LONG_DESCRIPTIONS[language],
+            artwork_png(),
+        )
+        for language in Language
+    }
 
 
 def artwork_png() -> bytes:

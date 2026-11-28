@@ -79,6 +79,7 @@ LENS = "#3c9be0"
 LENS_SHINE = "#d8eeff"
 LCD = "#b9cf8e"
 LCD_INK = "#1d3417"
+LCD_TRACK = "#9db574"  # the scrollbar's track on the LCD strip
 
 # The three LEDs, left to right: (lit, unlit).
 LEDS = (("#ff4d4d", "#5a1418"), ("#ffc93c", "#5a4114"), ("#5ee36a", "#1d4a22"))
@@ -145,11 +146,15 @@ class Card:
 
     While its Reading is in progress the hint says so ("Loading voice…" while
     the Voice loads, "Reading…" after), then "Press to go back" (to Idle).
+
+    ``scroll``: how many pixels the Description has moved up its LCD strip, from 0
+    (the top) to ``description_overflow`` (the end); Device moves it (#48).
     """
 
     entries: Mapping[Language, Entry]
     uncertain: bool = False
     reading: bool = False
+    scroll: int = 0
 
 
 @dataclass(frozen=True)
@@ -419,8 +424,8 @@ def _content(image: Image.Image, state: ScreenState, language: Language, text: U
                 ],
                 height,
             )
-        case Card(entries, uncertain):
-            _card(image, draw, entries[language], uncertain, text)
+        case Card(entries):
+            _card(image, draw, state, entries[language], text)
         case ScanFailureMessage(cause):
             failure = text.failures[cause]
             _stack(
@@ -438,11 +443,31 @@ def _content(image: Image.Image, state: ScreenState, language: Language, text: U
             _stack(draw, [_text(text.turning_off, _font(20, bold=True), INK, width)], height)
 
 
-def _card(
-    image: Image.Image, draw: ImageDraw.ImageDraw, entry: Entry, uncertain: bool, text: UiText
-) -> None:
-    """Artwork left, name and types right, the Description on an LCD strip under them."""
-    width, height = image.size
+@dataclass(frozen=True)
+class _CardLayout:
+    art_size: int
+    pad: int
+    top_height: int  # the Artwork and the name column; the LCD strip starts under it
+    column: list["_Block"]
+    strip: tuple[int, int, int, int] | None  # None: no Description, or no room for it
+    font: ImageFont.FreeTypeFont
+    lines: list[str]  # the Description, wrapped to the strip
+
+    @property
+    def overflow(self) -> int:
+        """How many pixels of Description do not fit on the strip: how far it can scroll."""
+        if self.strip is None:
+            return 0
+        _, top, _, bottom = self.strip
+        return max(0, len(self.lines) * _line_height(self.font) - (bottom - top - 2 * LCD_PAD))
+
+
+LCD_PAD = 4  # between the strip's edge and its text, above and below
+LCD_SIDE = 8  # left and right; the scrollbar sits in the right one
+
+
+def _card_layout(entry: Entry, uncertain: bool, text: UiText, size: tuple[int, int]) -> _CardLayout:
+    width, height = size
     wide = width >= 280
     pad = 6
     art_size = 84 if wide else 64
@@ -468,42 +493,80 @@ def _card(
         ]
     column_height = sum(block.height for block in column)
     top_height = max(art_size + 2 * pad, column_height + 2 * pad)
+    font = _font(14 if wide else 13, bold=True)
+    strip = (pad, top_height, width - pad, height - pad)
+    if not entry.description or strip[3] - strip[1] < 24:
+        return _CardLayout(art_size, pad, top_height, column, None, font, [])
+    lines = _wrap(entry.description, font, strip[2] - strip[0] - 2 * LCD_SIDE)
+    return _CardLayout(art_size, pad, top_height, column, strip, font, lines)
 
+
+def description_overflow(card: Card, language: Language, panel: Panel = PANEL) -> int:
+    """How far, in pixels, ``card``'s Description in ``language`` can scroll on its strip:
+    0 when it fits."""
+    layout = _card_layout(
+        card.entries[language], card.uncertain, STRINGS[language], preview_size(panel)
+    )
+    return layout.overflow
+
+
+def _card(
+    image: Image.Image, draw: ImageDraw.ImageDraw, card: Card, entry: Entry, text: UiText
+) -> None:
+    """Artwork left, name and types right, the Description on an LCD strip under them."""
+    layout = _card_layout(entry, card.uncertain, text, image.size)
     art = Image.open(io.BytesIO(entry.artwork)).convert("RGBA")
-    art.thumbnail((art_size, art_size))
+    art.thumbnail((layout.art_size, layout.art_size))
     image.paste(
         art,
-        (pad + (art_size - art.width) // 2, (top_height - art.height) // 2),
+        (
+            layout.pad + (layout.art_size - art.width) // 2,
+            (layout.top_height - art.height) // 2,
+        ),
         art,
     )
-    _stack(draw, column, top_height)
-
-    strip = (pad, top_height, width - pad, height - pad)
-    if entry.description and strip[3] - strip[1] >= 24:
-        _lcd(draw, strip, entry.description, _font(14 if wide else 13, bold=True))
+    _stack(draw, layout.column, layout.top_height)
+    if layout.strip is not None:
+        _lcd(image, draw, layout, card.scroll)
 
 
-def _lcd(
-    draw: ImageDraw.ImageDraw,
-    box: tuple[int, int, int, int],
-    description: str,
-    font: ImageFont.FreeTypeFont,
-) -> None:
-    """The Description on a pale green strip: the lines that fit, "…" when cut."""
-    left, top, right, bottom = box
+def _lcd(image: Image.Image, draw: ImageDraw.ImageDraw, layout: _CardLayout, scroll: int) -> None:
+    """The Description on a pale green strip, ``scroll`` pixels up (0 to ``overflow``).
+
+    At the top, a Description that does not fit ends its last whole line with "…";
+    once it scrolls, lines are cut at the strip's edges. A thin bar on the right
+    shows where the text is when it does not fit."""
+    assert layout.strip is not None
+    left, top, right, bottom = layout.strip
+    font, lines, overflow = layout.font, layout.lines, layout.overflow
     draw.rounded_rectangle([(left, top), (right - 1, bottom - 1)], radius=4, fill=LCD)
-    inner = right - left - 16
-    lines = _wrap(description, font, inner)
+    inner = right - left - 2 * LCD_SIDE
     line_height = _line_height(font)
-    fit = max(1, (bottom - top - 8) // line_height)
-    if len(lines) > fit:
+    view = bottom - top - 2 * LCD_PAD
+    scroll = max(0, min(scroll, overflow))
+    if overflow and not scroll:
+        fit = max(1, view // line_height)
         lines = lines[:fit]
         last = lines[-1]
         while last and font.getlength(f"{last}…") > inner:
             last = last.rsplit(" ", 1)[0] if " " in last else last[:-1]
         lines[-1] = f"{last.rstrip(' ,;:.')}…"
+    # Drawn on a strip-sized picture, so lines moving out of view are cut at its edges.
+    window = Image.new("RGB", (inner, view), LCD)
+    window_draw = ImageDraw.Draw(window)
     for i, line in enumerate(lines):
-        draw.text((left + 8, top + 5 + i * line_height), line, font=font, fill=LCD_INK)
+        window_draw.text((0, 1 + i * line_height - scroll), line, font=font, fill=LCD_INK)
+    image.paste(window, (left + LCD_SIDE, top + LCD_PAD))
+    if overflow:
+        track_top, track_bottom = top + LCD_PAD, bottom - LCD_PAD
+        track = track_bottom - track_top
+        thumb = max(12, track * view // (view + overflow))
+        thumb_top = track_top + round((track - thumb) * scroll / overflow)
+        x = right - 5
+        draw.line([(x, track_top), (x, track_bottom)], fill=LCD_TRACK, width=1)
+        draw.rounded_rectangle(
+            [(x - 1, thumb_top), (x + 1, thumb_top + thumb)], radius=1, fill=LCD_INK
+        )
 
 
 def _hold(image: Image.Image, overlay: HoldOverlay, text: UiText) -> None:
