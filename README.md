@@ -62,12 +62,9 @@ Setup asks you to choose one. You can switch later with `./setup.sh --reconfigur
 | Terms | [Cloudflare terms](https://www.cloudflare.com/terms/) | [OpenAI Services Agreement](https://openai.com/policies/services-agreement/): minors only with a parent's or guardian's consent |
 | Recognition | Measured on 23 web photos: 20 right. Toys are the hardest case | Not measured: chosen on trust in OpenAI's vision quality |
 
-**How many free Scans a day?** Not yet measured on the device, so here are both estimates we have:
+**How many free Scans a day?** About **2,000**. One Scan uses about 430 tokens in (the prompt and the Frame) and about 25 out, which is about **4.5 Neurons** at Cloudflare's prices for this model. The Frame's size does not change it: the model counts every image the same. Measured on 2026-11-28 from the token counts Workers AI returns, and in line with an earlier test of 23 photos (about 5 Neurons per Scan on the Cloudflare dashboard).
 
-- about **2,000 Scans a day**: a test of 23 photos used about 5 Neurons per Scan;
-- about **450 Scans a day**: computed from Cloudflare's token prices, without knowing what an image costs.
-
-Either is far more than a child does in a day. When the allowance runs out the device shows "!" and "Daily limit reached" until 00:00 UTC; nothing is charged.
+That is far more than a child does in a day. When the allowance runs out the device shows "!" and "Daily limit reached" until 00:00 UTC; nothing is charged.
 
 Expect the device to recognise less well than the web-photo test above: the Pi camera takes darker, blurrier Frames, and small toys in a wide shot are often missed.
 
@@ -89,7 +86,7 @@ Websites change their buttons often. If a step below no longer matches, the prov
 
 You need two things: an **API token** (the secret) and your **Account ID** (a 32-character code that says which account to use).
 
-Source of truth: [Cloudflare: Workers AI REST API quickstart](https://developers.cloudflare.com/workers-ai/get-started/rest-api/). **Checked on 2026-11-23.**
+Sources of truth: [Cloudflare: Workers AI REST API quickstart](https://developers.cloudflare.com/workers-ai/get-started/rest-api/), [Cloudflare: Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/). **Checked on 2026-11-28.**
 
 1. Create an account at [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up): email, password, **Create Account**. Open the confirmation email Cloudflare sends you.
 2. In the dashboard, open **Workers AI** (in the left menu, under **AI**; or search for it with Ctrl+K).
@@ -106,7 +103,9 @@ Common mistakes:
 - Turning on **IP filtering** for the token. Most home connections change address, so the token stops working. Leave it off.
 - Forgetting that the daily allowance resets at 00:00 **UTC**, not at your midnight.
 
-**Open doubt: a payment card.** We could not confirm whether a new Cloudflare account must add a payment card before it can use Workers AI. When we checked, sign-up asked only for an email and a password, and Cloudflare's pages say nothing either way. Our test account already had a card on file, so we cannot tell. If Cloudflare asks you for one, the Free allowance still costs nothing: requests beyond it fail, they are not billed, unless you subscribe to Workers Paid.
+**No payment card needed.** A Free Cloudflare account, with no card on file, can use Workers AI within the daily allowance (checked on 2026-11-28). Requests beyond the allowance fail; they are not billed, unless you subscribe to Workers Paid.
+
+**One risk to know about.** Cloudflare can move a model to the paid plan: in July 2026 it did so for a few models, which from then on answered Free accounts with an error (HTTP 403) ([Cloudflare changelog](https://developers.cloudflare.com/changelog/post/2026-07-28-models-require-workers-paid/)). The model this project uses was not one of them when we checked. If it ever happens, the device shows "API key not accepted": see [When the screen shows "!"](#when-the-screen-shows-).
 
 ### Paid: OpenAI
 
@@ -268,7 +267,7 @@ The Scan could not be done. The words under the "!" say why.
 |---|---|---|
 | No Wi-Fi | The AI service could not be reached | Check the Wi-Fi (`sudo nmtui` on the Pi) and that the router is online. Press to try again |
 | Daily limit reached | Free: today's 10,000 Neurons are used up. Paid: no credit left, or too many requests | Free: wait until 00:00 UTC. Paid: add credit on the OpenAI billing page |
-| API key not accepted | The service refused the token, key or Account ID (deleted, expired or mistyped) | Make a new token or key (see [Get API credentials](#get-api-credentials)), then `./setup.sh --reconfigure` |
+| API key not accepted | The service refused the token, key or Account ID (deleted, expired or mistyped). Free: if the token is fine, Cloudflare may have moved the model to its paid plan | Make a new token or key (see [Get API credentials](#get-api-credentials)), then `./setup.sh --reconfigure`. If that does not help on Free, check the [Workers AI changelog](https://developers.cloudflare.com/changelog/) for the model, or switch to Paid with `./setup.sh --reconfigure` |
 | Camera problem | The Frame could not be taken | Turn the device off, check the camera ribbon cable (both ends, contacts the right way round), turn it on again |
 | Something went wrong | An unexpected error, such as an answer from the AI the device could not understand | Press to try again. If it keeps happening, restart the device and look at `journalctl -u pokedex -b` |
 
