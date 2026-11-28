@@ -10,7 +10,7 @@ Buy them wherever you like: they are listed by generic spec, not by shop. Prices
 |---|---|---|
 | Raspberry Pi 3B+ | The reference board. 1 GB RAM (memory) is enough | 40 EUR |
 | microSD card | 16 GB or more, "A1" speed class or better | 8 EUR |
-| Power supply | 5 V, at least 2.5 A, micro-USB (the official Pi 3 supply is a safe pick) | 10 EUR |
+| Power supply | 5.1 V, at least 2.5 A, micro-USB, with its cable attached (the official Pi 3 supply is a safe pick). A phone charger or a long, thin USB cable gives too little at the moments the Pi works hardest | 10 EUR |
 | Pi camera | Raspberry Pi Camera Module 3 (a v2 or a compatible one also works), with the ribbon cable for the CSI camera port | 15–30 EUR |
 | Display | ST7789 SPI display, 2-inch IPS, 320×240, with pins labelled GND, VCC, SCL, SDA, RES, DC, CS, BL. A 240×240 ST7789 also works with a one-line config change | 10–15 EUR |
 | Amplifier | I2S class-D mono amplifier breakout board, MAX98357A, about 3 W | 5–8 EUR |
@@ -24,7 +24,7 @@ Total: about 100–120 EUR, less if you already have a Pi. A Pi 3B+ "starter kit
 
 **Optional:**
 
-- **A battery**, to carry the device around: a USB power bank that delivers **5 V at 2.5 A or more** steadily. A weaker one makes the Pi slow down or reboot while it speaks. The device has no battery monitor, so it cannot warn you when the battery is low.
+- **A battery**, to carry the device around: a USB power bank that delivers **5 V at 2.5 A or more** steadily. A weaker one makes the Pi slow down or reboot while it speaks (see [Random restarts or SD card errors](../README.md#random-restarts-or-sd-card-errors)). The device has no battery monitor, so it cannot warn you when the battery is low.
 - **A case**, printed or bought. It needs openings for the camera lens, the display, the button and the speaker, and some air flow: the Pi 3B+ gets warm while it speaks.
 
 ## Wiring

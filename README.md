@@ -284,6 +284,7 @@ The Scan could not be done. The words under the "!" say why.
 After being left on and untouched for a while, the device shows "!" and "No Wi-Fi" while the router is fine, and SSH cannot reach it. Turning it off with a Long hold and on again brings Wi-Fi back.
 
 - Check that Wi-Fi power saving is off: `sudo iw dev wlan0 get power_save` should say `Power save: off`. If it says `on`, run `./setup.sh`: it turns it off.
+- If it also restarts by itself or freezes, check the power supply: see [Random restarts or SD card errors](#random-restarts-or-sd-card-errors).
 - To see what happened next time, keep the system log across restarts. Raspberry Pi OS keeps it in memory only, so a restart erases it. Keeping it writes more to the SD card, which wears it a little, so turn it back off when you are done:
 
   ```sh
@@ -293,6 +294,14 @@ After being left on and untouched for a while, the device shows "!" and "No Wi-F
   ```
 
   After the next drop and restart, `journalctl -b -1` shows the log of the boot before. To turn it off: `sudo rm /etc/systemd/journald.conf.d/50-keep-log.conf` and restart `systemd-journald` again.
+
+### Random restarts or SD card errors
+
+The device restarts by itself, freezes for a moment, drops off Wi-Fi often, or the log shows SD card (`mmc`) errors. The power supply may be too weak: the Pi 3B+ needs the most power while it starts, speaks and takes Frames, and a weak supply or cable sags exactly then.
+
+- On the Pi, run `vcgencmd get_throttled`. `throttled=0x0` means the voltage has been fine since the Pi started. If the **last** digit is not 0 (for example `0x50005`), the Pi is being slowed down **right now**, for low voltage or heat. If only digits further left are set (for example `0xd0000`), it happened at some point since the start and has passed; they stay set until the next restart.
+- `journalctl -k -b | grep -i voltage` shows when: each `Undervoltage detected!` is followed, a few seconds later, by `Voltage normalised`.
+- A few drops of some seconds while the Pi starts or runs the self-test are normal on the Pi 3B+, even with the official supply. Drops while the device just reads a Description, or restarts, mean the supply or its cable is too weak: use the official 5.1 V, 2.5 A supply plugged straight into the Pi, with no extension or USB hub in between.
 
 ## Other hardware
 
