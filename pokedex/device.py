@@ -15,6 +15,13 @@ the Card's footer. A Hold asks for the new Language's Voice; with a Card on
 screen it also stops the Reading, if any, and reads the Card again in the new
 Language.
 
+A Card's Description scrolls up its LCD strip at a fixed pace, when it does not
+fit (#48): ``SCROLL_STEP_PX`` every ``SCROLL_STEP_S``, starting ``SCROLL_PAUSE_S``
+after the Card shows with its Voice ready (or after the Voice gets ready), so the
+first lines can be read while the Reading starts. It stops at the end. When the
+Reading is over it jumps to the end and stays there; a Hold starts it again from
+the top in the new Language. Only a step that moves the text redraws the Card.
+
 Device keeps the time of the last ``Tick``, so a No match or Scan failure
 message knows when to give way to Idle (No match sooner: the child can already
 aim again under it), the Language toast when to go, and
@@ -45,6 +52,7 @@ from pokedex.gestures import Hold, HoldProgress, LongHold, Press
 from pokedex.language import Language, next_language
 from pokedex.recognition import Cause
 from pokedex.screens import (
+    PANEL,
     Card,
     HoldOverlay,
     Idle,
@@ -53,13 +61,19 @@ from pokedex.screens import (
     NoMatchMessage,
     Off,
     Overlay,
+    Panel,
     ScanFailureMessage,
     ScanInProgress,
     ScanStep,
     ScreenState,
     ShuttingDown,
     StartingUp,
+    description_overflow,
 )
+
+SCROLL_PAUSE_S = 2.0  # the Description stays at the top this long before it scrolls
+SCROLL_STEP_S = 0.5  # then moves up one step this often: about 2 redraws a second
+SCROLL_STEP_PX = 4  # by this much: a line of text about every 2.5 s, near a Voice's pace
 
 # ---- events (the runtime posts these) ----
 
@@ -218,6 +232,10 @@ class State:
     power_off_at: float = 0.0  # during Shutdown, when "Turning off…" gives way to black
     voice_loading: bool = False  # the Narrator is loading a Voice
     reading_id: int = 0  # the most recent Reading; a ReadingFinished for any other is dropped
+    panel: Panel = PANEL  # the screens' size, which decides how far a Description scrolls
+    scroll_max: int = 0  # how far the Card's Description can scroll (0: it fits)
+    # When the Description's first scroll step is due; None when it is not scrolling.
+    scroll_from: float | None = None
 
 
 def start(
@@ -228,6 +246,7 @@ def start(
     no_match_s: float,
     toast_s: float,
     turning_off_s: float,
+    panel: Panel = PANEL,
 ) -> tuple[State, list[Effect]]:
     """The state at boot, and the effects that get the device going."""
     state = State(
@@ -238,6 +257,7 @@ def start(
         no_match_s=no_match_s,
         toast_s=toast_s,
         turning_off_s=turning_off_s,
+        panel=panel,
         voice_loading=True,  # asked for just below
     )
     return state, [_render(state), StartCamera(), LoadVoice(language)]
@@ -268,13 +288,16 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
                 new = replace(new, screen=Idle())
             if new.toast_until is not None and now >= new.toast_until:
                 new = replace(new, toast_until=None)
-            return _rerender(state, new)
+            return _rerender(state, _scrolled(new))
         case _, VoiceLoading() | VoiceReady():
-            return _rerender(state, replace(state, voice_loading=isinstance(event, VoiceLoading)))
+            loading = isinstance(event, VoiceLoading)
+            return _rerender(state, _scroll_when_voice(replace(state, voice_loading=loading)))
         case Card(reading=True) as card, ReadingFinished(reading_id) if (
             reading_id == state.reading_id
         ):
-            return _show(state, replace(card, reading=False))
+            # The Description stays at its end.
+            done = replace(card, reading=False, scroll=state.scroll_max)
+            return _show(replace(state, scroll_from=None), done)
         case StartingUp(), CameraReady():
             return _show(state, Idle())
         case StartingUp(), Hold() | HoldProgress():
@@ -295,8 +318,9 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
                 case Card(entries) as card:
                     # Read the Card again in the new Language, so a child can compare.
                     reading_id = state.reading_id + 1
-                    new, effects = _show(
-                        replace(state, reading_id=reading_id), replace(card, reading=True)
+                    new, effects = _show_card(
+                        replace(state, reading_id=reading_id),
+                        replace(card, reading=True, scroll=0),
                     )
                     read = StartReading(reading_id, entries[language], language)
                     return new, [*stop, *effects, LoadVoice(language), read]
@@ -317,7 +341,7 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
             if entries is None:
                 return _show_message(state, NoMatchMessage())
             reading_id = state.reading_id + 1
-            new, effects = _show(
+            new, effects = _show_card(
                 replace(state, reading_id=reading_id), Card(entries, uncertain, reading=True)
             )
             read = StartReading(reading_id, entries[state.language], state.language)
@@ -342,6 +366,41 @@ def _rerender(old: State, new: State) -> tuple[State, list[Effect]]:
     if _render(new) == _render(old):
         return new, []
     return new, [_render(new)]
+
+
+def _show_card(state: State, card: Card) -> tuple[State, list[Effect]]:
+    """Show ``card`` with its Description at the top, ready to scroll if it does not fit."""
+    overflow = description_overflow(card, state.language, state.panel)
+    new = _scroll_when_voice(replace(state, screen=card, scroll_max=overflow, scroll_from=None))
+    return new, [_render(new)]
+
+
+def _scroll_when_voice(state: State) -> State:
+    """Time the first scroll step from now if the Card's Reading is about to play, or
+    hold it while the Voice loads. Only for a Description still at its top."""
+    match state.screen:
+        case Card(reading=True, scroll=0) if state.scroll_max > 0:
+            due = None if state.voice_loading else state.now + SCROLL_PAUSE_S
+            if state.voice_loading or state.scroll_from is None:
+                return replace(state, scroll_from=due)
+    return state
+
+
+def _scrolled(state: State) -> State:
+    """Move the Card's Description to where it should be at ``state.now``."""
+    match state.screen:
+        case Card(reading=True) as card if state.scroll_from is not None:
+            if state.now < state.scroll_from:
+                return state
+            steps = 1 + int((state.now - state.scroll_from) // SCROLL_STEP_S)
+            scroll = min(state.scroll_max, steps * SCROLL_STEP_PX)
+            ended = scroll >= state.scroll_max
+            return replace(
+                state,
+                screen=replace(card, scroll=scroll),
+                scroll_from=None if ended else state.scroll_from,
+            )
+    return state
 
 
 def _show_message(state: State, message: Message) -> tuple[State, list[Effect]]:

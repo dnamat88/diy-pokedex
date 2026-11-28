@@ -3,14 +3,16 @@ Description on the LCD strip, and the same design on a 240×240 panel.
 
 Read the golden PNGs next to these tests to see each screen:
 tests/goldens/card_long_description-<language>.png (the Description cut with "…"),
+tests/goldens/card_long_description_<mid|end>-<320|240>-en.png (scrolled, #48),
 tests/goldens/panel_240-<screen>.png (the 240×240 panel).
 Text is invented; pictures are code-generated.
 """
 
+from dataclasses import replace
+
 import pytest
 from PIL import Image
 
-from pokedex.dex import Entry, EntryType
 from pokedex.language import Language
 from pokedex.recognition import Cause
 from pokedex.screens import (
@@ -28,58 +30,18 @@ from pokedex.screens import (
     ScreenState,
     ShuttingDown,
     StartingUp,
+    description_overflow,
     preview_size,
     render,
 )
 from tests.conftest import Golden
-from tests.dex_fixtures import LEAF, MOSSLING, STONE, artwork_png
+from tests.dex_fixtures import long_mossling_entries
 
 SQUARE = (240, 240)
 
-# Long enough not to fit on the LCD strip, in every Language.
-LONG_DESCRIPTIONS = {
-    Language.EN: (
-        "It naps on warm rocks for hours. The moss on its back holds the morning dew, "
-        "and on dry days it sips it slowly. When scared it curls up and looks like a "
-        "green stone, so nobody walking by notices it."
-    ),
-    Language.FR: (
-        "Il fait la sieste sur les rochers chauds pendant des heures. La mousse de son "
-        "dos garde la rosée du matin, et les jours secs il la boit à petites gorgées. "
-        "Effrayé, il se roule en boule et ressemble à une pierre verte."
-    ),
-    Language.IT: (
-        "Sonnecchia sulle rocce calde per ore. Il muschio che gli cresce sul dorso "
-        "trattiene la rugiada del mattino, e nelle giornate secche la beve a piccoli "
-        "sorsi. Quando si spaventa si appallottola e sembra un sasso verde."
-    ),
-}
-NAMES = {Language.EN: "Mossling", Language.FR: "Moussinet", Language.IT: "Muschietto"}
-TYPE_NAMES = {
-    Language.EN: ("Leaf", "Stone"),
-    Language.FR: ("Feuille", "Pierre"),
-    Language.IT: ("Foglia", "Pietra"),
-}
 
-
-def long_card(uncertain: bool = False, reading: bool = False) -> Card:
-    return Card(
-        {
-            language: Entry(
-                MOSSLING,
-                NAMES[language],
-                (
-                    EntryType(LEAF, TYPE_NAMES[language][0]),
-                    EntryType(STONE, TYPE_NAMES[language][1]),
-                ),
-                LONG_DESCRIPTIONS[language],
-                artwork_png(),
-            )
-            for language in Language
-        },
-        uncertain=uncertain,
-        reading=reading,
-    )
+def long_card(uncertain: bool = False, reading: bool = False, scroll: int = 0) -> Card:
+    return Card(long_mossling_entries(), uncertain=uncertain, reading=reading, scroll=scroll)
 
 
 def picture(size: tuple[int, int]) -> Image.Image:
@@ -145,6 +107,29 @@ def test_a_long_description_is_cut_with_an_ellipsis_on_the_lcd_strip(
     golden: Golden, language: Language
 ) -> None:
     golden(render(long_card(reading=True), language), f"card_long_description-{language}")
+
+
+@pytest.mark.parametrize("panel", [PANEL, SQUARE], ids=["320", "240"])
+@pytest.mark.parametrize("where", ["mid", "end"])
+def test_a_scrolled_description_moves_up_the_strip_and_its_bar_follows(
+    golden: Golden, panel: tuple[int, int], where: str
+) -> None:
+    overflow = description_overflow(long_card(), Language.EN, panel)
+    assert overflow > 0
+    scroll = overflow // 2 if where == "mid" else overflow
+    image = render(long_card(reading=True, scroll=scroll), Language.EN, panel=panel)
+    golden(image, f"card_long_description_{where}-{panel[0]}-en")
+
+
+def test_a_description_that_fits_cannot_scroll() -> None:
+    short = Card(
+        {
+            language: replace(entry, description="Moss on its back.")
+            for language, entry in long_mossling_entries().items()
+        }
+    )
+    assert description_overflow(short, Language.EN) == 0
+    assert render(replace(short, scroll=40), Language.EN) == render(short, Language.EN)
 
 
 def test_a_preview_picture_of_another_size_is_cropped_to_fit_the_glass() -> None:

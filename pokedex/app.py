@@ -120,6 +120,7 @@ class App:
             no_match_s=self._config.timing.no_match_s,
             toast_s=self._config.timing.toast_s,
             turning_off_s=self._config.timing.turning_off_s,
+            panel=self._config.display.size,
         )
         gestures = GestureDetector(
             hold_s=self._config.gestures.hold_s, long_hold_s=self._config.gestures.long_hold_s
