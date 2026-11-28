@@ -129,10 +129,10 @@ Follow [docs/hardware.md](docs/hardware.md). Do it with the Pi unplugged.
 
 ### 2. Flash the SD card
 
-1. On your computer, install [Raspberry Pi Imager](https://www.raspberrypi.com/software/).
+1. On your computer, install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) **2.0 or newer**, from that page. On Linux it is an AppImage: make it executable (`chmod +x`) and run it. Do not use the `rpi-imager` package of your Linux distribution (`apt install rpi-imager` on Ubuntu): it can be too old (1.8) for the current Raspberry Pi OS, and then it writes the card but **silently skips** your Wi-Fi, user and SSH settings.
 2. Choose your Pi model, then **Raspberry Pi OS (other)** → **Raspberry Pi OS Lite (64-bit)**, then your SD card.
-3. When Imager offers to edit the settings, set a **user name and password**, your **Wi-Fi** network and password, and turn on **SSH**. Without Wi-Fi the device cannot recognise anything; without SSH you need a keyboard and a monitor on the Pi.
-4. Write the card, put it in the Pi and power it on. The first boot takes a few minutes.
+3. When Imager offers to edit the settings, set a **user name and password**, your **Wi-Fi** network and password (the network name exactly as your phone shows it, capitals included), the **Wi-Fi country**, and turn on **SSH**. Without Wi-Fi the device cannot recognise anything; without SSH you need a keyboard and a monitor on the Pi.
+4. Write the card, put it in the Pi and power it on. The first boot takes a few minutes. If after 10 minutes the Pi still does not answer in the next step, see [The Pi never shows up on the network](#the-pi-never-shows-up-on-the-network).
 
 ### 3. Connect to the Pi
 
@@ -233,6 +233,14 @@ This removes the service, the power-off permission and the file with your secret
 ## Troubleshooting
 
 `setup.log` (in `~/.local/share/pokedex/`) records every phase, its time and its error. It never contains your token, key or Account ID, so **it is safe to paste into a public issue** when you ask for help.
+
+### The Pi never shows up on the network
+
+The green light on the Pi flickers, but after 10 minutes `ssh <your-user>@<your-hostname>.local` still says the name is not known, and the Pi is not in your router's list of devices. The Pi has started but has not joined your Wi-Fi.
+
+1. Unplug the Pi and put the SD card back in your computer. Open the small `bootfs` drive and look at the files `network-config` and `user-data`.
+2. If every line in them starts with `#` (only commented-out examples, no Wi-Fi name, no user), Imager did not write your settings: it is too old. Install Imager 2.0 or newer from [raspberrypi.com/software](https://www.raspberrypi.com/software/), not from your Linux distribution's packages, and write the card again.
+3. If your Wi-Fi name and your user are there, the Wi-Fi name, password or country is probably mistyped. Write the card again, checking them letter by letter.
 
 ### When setup stops with ✘
 
