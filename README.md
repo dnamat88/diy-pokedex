@@ -1,12 +1,118 @@
-# diy-pokedex
+<h1 align="center">
+  <img src="docs/images/banner.svg" alt="diy-pokedex: a red handheld device with a blue lens and three lights, its screen showing the Card of an invented creature" width="100%">
+</h1>
 
-A handheld Pokédex you build with a Raspberry Pi: point it at a toy, a trading card or a drawing, press the button, and it shows the Pokémon and reads its Entry aloud.
+<p align="center">
+  <a href="https://github.com/dnamat88/diy-pokedex/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/dnamat88/diy-pokedex/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/dnamat88/diy-pokedex/actions/workflows/privacy.yml"><img alt="Privacy scan" src="https://github.com/dnamat88/diy-pokedex/actions/workflows/privacy.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+  <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-3776ab?logo=python&amp;logoColor=white">
+  <img alt="Raspberry Pi 3B+" src="https://img.shields.io/badge/Raspberry%20Pi-3B%2B-c51a4a?logo=raspberrypi&amp;logoColor=white">
+  <img alt="Languages: English, French, Italian" src="https://img.shields.io/badge/voices-EN%20%C2%B7%20FR%20%C2%B7%20IT-2ea043">
+</p>
+
+<p align="center">
+  <b>A handheld Pokédex you build with a Raspberry Pi.</b><br>
+  Point it at a toy, a trading card or a drawing, press the button,<br>
+  and it shows the Pokémon and reads its Entry aloud.
+</p>
+
+<p align="center">
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#what-you-need">Parts</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#use-it">Use it</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+<table>
+  <tr>
+    <td rowspan="2" width="52%"><img src="docs/images/device-front.jpg" width="100%" alt="The finished device held in a hand: a red plastic box with the screen showing the start screen, six speaker holes and a yellow button"></td>
+    <td><img src="docs/images/device-camera.jpg" width="100%" alt="The end of the box, with the camera module behind a hand-cut window"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/device-side.jpg" width="100%" alt="The device from the side, with the power cable coming out of the box"></td>
+  </tr>
+</table>
+
+<sub>The reference build: a plastic box, cut by hand. Any box works if the Pi and its wires fit inside. The camera looks out of the end under the screen.</sub>
 
 *Pokémon and Pokémon character names are trademarks of Nintendo. This project is not affiliated with or endorsed by Nintendo, Creatures Inc., GAME FREAK Inc. or The Pokémon Company. Full text in [Credits & Legal](#credits--legal).*
 
-![The device's "No Pokémon found" screen, 320×240 pixels](tests/goldens/no_match-en.png)
+## How it works
 
-*The "No Pokémon found" screen, as the code draws it (a test image). A photo of a real device will replace it.*
+<table>
+  <tr>
+    <th>1. Aim</th>
+    <th>2. Press</th>
+    <th>3. Wait a moment</th>
+    <th>4. Listen</th>
+  </tr>
+  <tr>
+    <td width="25%"><img src="tests/goldens/idle_preview-en.png" width="100%" alt="The start screen: the camera picture under a green ring, 'Frame a Pokémon'"></td>
+    <td width="25%"><img src="tests/goldens/scan_capture-en.png" width="100%" alt="'Hold still…' under an amber ring while the photo is taken"></td>
+    <td width="25%"><img src="tests/goldens/scan_recognition-en.png" width="100%" alt="'Looking…' with three amber dots"></td>
+    <td width="25%"><img src="tests/goldens/card_reading-en.png" width="100%" alt="The Card of an invented creature, with its Description and 'Reading…'"></td>
+  </tr>
+  <tr>
+    <td>The screen shows what the camera sees. Put the Pokémon inside the ring.</td>
+    <td>One press takes <b>one photo</b>.</td>
+    <td>An online AI looks at the photo and names the Pokémon.</td>
+    <td>Its Card appears and the Description is read aloud.</td>
+  </tr>
+</table>
+
+<sub>These are the device's real screens, drawn by the code and checked pixel by pixel by the tests. The creature is invented for the tests; on the device you see the real Pokémon.</sub>
+
+Only the photo goes online. Everything else lives on the device:
+
+```mermaid
+flowchart LR
+    press(["🔘 Press"]) --> camera["📷 Camera<br/>takes one Frame"]
+    camera -- "the Frame, over Wi-Fi" --> ai["☁️ Online AI<br/>(Cloudflare or OpenAI)"]
+    ai -- "just the name" --> dex
+    subgraph device ["On the device, offline"]
+        dex[("📚 Dex<br/>names, Descriptions, Artwork")]
+        dex --> card["🖥️ Card on the screen"]
+        dex --> voice["🔊 Piper Voice<br/>reads it aloud"]
+    end
+```
+
+### What makes it nice to have
+
+- **One button.** Press to scan, hold to switch Language, keep holding to turn it off.
+- **Three Languages.** English, French and Italian, on the screen and aloud.
+- **Free to run.** The Free preset (Cloudflare Workers AI) allows about 2,000 Scans a day, with no payment card.
+- **Fast.** Under 5 seconds from power on to the first screen.
+- **Careful with data.** The camera picture you aim with never leaves the device. Logs never hold your key or your photos.
+- **About 100 EUR of parts** and one setup script that does the rest, with ✔ or ✘ for every phase.
+
+### Three Languages
+
+<table>
+  <tr>
+    <th>English</th>
+    <th>Français</th>
+    <th>Italiano</th>
+  </tr>
+  <tr>
+    <td><img src="tests/goldens/card-en.png" width="260" alt="The Card in English"></td>
+    <td><img src="tests/goldens/card-fr.png" width="260" alt="The Card in French"></td>
+    <td><img src="tests/goldens/card-it.png" width="260" alt="The Card in Italian"></td>
+  </tr>
+</table>
+
+### How it's built
+
+<p align="center">
+  <img src="docs/images/exploded.svg" width="100%" alt="Exploded view: the red lid with the screen window, grille and button hole; under it the 2-inch display, the push button, the speaker and amplifier, the Raspberry Pi with jumper wires, the camera on the end wall, and the red case">
+</p>
+
+<p align="center">
+  <img src="docs/images/build-steps.svg" width="100%" alt="Six build steps: 1 get the parts, 2 cut the lid, 3 cut the case, 4 wire it, 5 mount it, 6 close it and run setup">
+</p>
+
+Parts list and wiring: [docs/hardware.md](docs/hardware.md).
 
 ## Contents
 
@@ -31,7 +137,9 @@ A word with a capital letter, such as Scan, Frame, Card, Entry or Voice, has one
 
 The device does not recognise Pokémon by itself. At every Scan (one Press of the button) it takes **one photo**, called a Frame, and sends it over the internet to an online AI (artificial intelligence) service, which answers with the name of the Pokémon it sees. The boot screen says so: "Recognition by AI (online)".
 
-- The Frame leaves your home. Point the camera at the toy or trading card, not at people or private things.
+> [!IMPORTANT]
+> The Frame leaves your home. Point the camera at the toy or trading card, not at people or private things.
+
 - Before you press, the screen shows what the camera sees (the Preview). Those pictures stay on the device: they are not sent, saved or looked at by the AI.
 - Without Wi-Fi the device cannot recognise anything. It shows "!" and "No Wi-Fi".
 - Everything else works offline: the Entries (names, Descriptions and Artwork) are downloaded once during setup, and the speech is made on the device by Piper (a text-to-speech program) with one Voice per Language.
@@ -71,6 +179,14 @@ Expect the device to recognise less well than the web-photo test above: the Pi c
 ## What you need
 
 - **The hardware**: a Raspberry Pi 3B+, an ST7789 SPI display, a Pi camera, one push button and a small speaker with an I2S amplifier, about 100 EUR in all. Parts list, wiring table and diagram: [docs/hardware.md](docs/hardware.md).
+
+  <details>
+  <summary>Show the wiring diagram</summary>
+
+  ![Wiring diagram: the Pi header pins wired to the button, the ST7789 display and the MAX98357A amplifier, which drives the speaker](docs/wiring.svg)
+
+  </details>
+
 - **A microSD card** with **Raspberry Pi OS Lite (64-bit)**. The 32-bit version does not work.
 - **An API account** with Cloudflare (Free) or OpenAI (Paid): next section.
 - **A computer** to flash the SD card and to connect to the Pi over SSH (secure shell: typing commands on the Pi from your computer).
@@ -171,7 +287,8 @@ Setup runs in **phases** and prints ✔ or ✘ for each, with its time:
 
 At the end you see a summary and **"Press the button and point at a Pokémon"**.
 
-Every phase that is already done is skipped, so **running `./setup.sh` again is always safe**: it is the fix for an interrupted setup.
+> [!TIP]
+> Every phase that is already done is skipped, so **running `./setup.sh` again is always safe**: it is the fix for an interrupted setup.
 
 To answer the questions with flags instead (useful for a rerun), see `./setup.sh --help`:
 
@@ -190,6 +307,21 @@ The device has one button. How long you hold it decides what happens:
 | Press and let go (under 1 second) | **Press** | Scans what the camera sees. The screen says "Hold still…" while it takes the Frame, then "Looking…". |
 | Hold 1 to 4 seconds, then let go | **Hold** | Switches the Language: English → French → Italian → English. While you hold, the screen says which Language you get if you let go now. |
 | Keep holding until 4 seconds | **Long hold** | Turns the device off. A red bar counts down while you hold. Wait for the black screen before you unplug it. |
+
+<table>
+  <tr>
+    <th>While you hold</th>
+    <th>A best guess</th>
+    <th>No Pokémon found</th>
+    <th>The Scan could not be done</th>
+  </tr>
+  <tr>
+    <td width="25%"><img src="tests/goldens/hold_overlay-en.png" width="100%" alt="'Release for Français', with the red bar that counts down to turning off"></td>
+    <td width="25%"><img src="tests/goldens/card_uncertain-en.png" width="100%" alt="A Card with a '?' after the name"></td>
+    <td width="25%"><img src="tests/goldens/no_match_preview-en.png" width="100%" alt="'No Pokémon found' under an orange ring, over the camera picture"></td>
+    <td width="25%"><img src="tests/goldens/scan_failure_network-en.png" width="100%" alt="A big '!' with 'No Wi-Fi' under it"></td>
+  </tr>
+</table>
 
 Before you press, the start screen shows what the camera sees, about 10 times a second, under a green ring: this is the **Preview**. Put the Pokémon inside the ring, then press. To turn the Preview off (on a slower Pi, for example), set `preview_fps = 0` under `[camera]` in `config.toml` and restart the device.
 
@@ -231,7 +363,8 @@ This removes the service, the power-off permission and the file with your secret
 
 ## Troubleshooting
 
-`setup.log` (in `~/.local/share/pokedex/`) records every phase, its time and its error. It never contains your token, key or Account ID, so **it is safe to paste into a public issue** when you ask for help.
+> [!TIP]
+> `setup.log` (in `~/.local/share/pokedex/`) records every phase, its time and its error. It never contains your token, key or Account ID, so **it is safe to paste into a public issue** when you ask for help.
 
 ### The Pi never shows up on the network
 
