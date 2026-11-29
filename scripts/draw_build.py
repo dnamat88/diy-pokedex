@@ -1,0 +1,531 @@
+# ruff: noqa: E501  (SVG markup reads better on one line per element)
+"""Draw the README's build pictures: docs/images/exploded.svg and build-steps.svg.
+
+The parts and their sizes come from docs/hardware.md (millimetres, rounded); the
+outside of the case follows the reference build's photos. They are
+illustrations, not measured drawings. Standard library only:
+
+    python scripts/draw_build.py
+"""
+
+import math
+from pathlib import Path
+
+IMAGES = Path(__file__).resolve().parent.parent / "docs" / "images"
+
+C, S = math.cos(math.radians(30)), math.sin(math.radians(30))
+# The current view: where the point (0, 0, 0) lands on the page, and pixels per mm.
+OX, OY, K = 0.0, 0.0, 1.0
+
+# The case, in mm: x along its length (x = 0 is the camera end), y across, z up.
+L, W, H, LID = 170, 115, 62, 9
+
+PAPER, INK, MUTED, MARKER, RED = "#fbfaf6", "#26221f", "#6d655e", "#ffd24a", "#d7262f"
+FONT = "Segoe UI, Helvetica Neue, DejaVu Sans, Arial, sans-serif"
+WIRES = ("#e8483f", "#f2a33a", "#3b82d6", "#8a5cd6", "#2bb673")
+
+
+def view(ox, oy, k):
+    """Draw what follows with (0, 0, 0) at (ox, oy), k pixels per mm."""
+    global OX, OY, K
+    OX, OY, K = ox, oy, k
+
+
+def p(x, y, z):
+    """Isometric projection of a point, seen from the camera end and above."""
+    return OX + (x + y) * C * K, OY + (y - x) * S * K - z * K
+
+
+def pts(*points):
+    return " ".join(f"{sx:.1f},{sy:.1f}" for sx, sy in (p(*q) for q in points))
+
+
+def poly(points, fill, stroke=INK, width=1.6, extra=""):
+    return f'<polygon points="{pts(*points)}" fill="{fill}" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"{extra}/>'
+
+
+def shade(hex_colour, factor):
+    r, g, b = (int(hex_colour[i : i + 2], 16) for i in (1, 3, 5))
+    return "#{:02x}{:02x}{:02x}".format(*(max(0, min(255, round(v * factor))) for v in (r, g, b)))
+
+
+def box(x, y, z, dx, dy, dz, colour, width=1.6):
+    """The three faces of a box the viewer sees: top, the x-min end, the y-max side."""
+    x2, y2, z2 = x + dx, y + dy, z + dz
+    return "\n".join(
+        [
+            poly(
+                [(x, y, z), (x, y2, z), (x, y2, z2), (x, y, z2)], shade(colour, 0.72), width=width
+            ),
+            poly(
+                [(x, y2, z), (x2, y2, z), (x2, y2, z2), (x, y2, z2)],
+                shade(colour, 0.86),
+                width=width,
+            ),
+            poly([(x, y, z2), (x2, y, z2), (x2, y2, z2), (x, y2, z2)], colour, width=width),
+        ]
+    )
+
+
+def flat_rect(x, y, z, dx, dy, fill, stroke=INK, width=1.2, extra=""):
+    return poly(
+        [(x, y, z), (x + dx, y, z), (x + dx, y + dy, z), (x, y + dy, z)], fill, stroke, width, extra
+    )
+
+
+def radii(r):
+    return r * K * C * math.sqrt(2) * 0.82, r * K * S * math.sqrt(2) * 0.82
+
+
+def ellipse(x, y, z, r, fill, stroke=INK, width=1.2, extra=""):
+    """A circle lying flat (in the xy plane)."""
+    (cx, cy), (rx, ry) = p(x, y, z), radii(r)
+    return f'<ellipse cx="{cx:.1f}" cy="{cy:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="{fill}" stroke="{stroke}" stroke-width="{width}"{extra}/>'
+
+
+def cylinder(x, y, z, r, h, colour):
+    (cx, cy), (rx, ry) = p(x, y, z), radii(r)
+    top = cy - h * K
+    return (
+        f'<path d="M{cx - rx:.1f},{cy:.1f} A{rx:.1f},{ry:.1f} 0 0 0 {cx + rx:.1f},{cy:.1f} '
+        f'L{cx + rx:.1f},{top:.1f} L{cx - rx:.1f},{top:.1f} Z" fill="{shade(colour, 0.8)}" stroke="{INK}" stroke-width="1.4"/>'
+        f'<ellipse cx="{cx:.1f}" cy="{top:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="{colour}" stroke="{INK}" stroke-width="1.4"/>'
+    )
+
+
+def guide(a, b):
+    (x1, y1), (x2, y2) = p(*a), p(*b)
+    return f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{MUTED}" stroke-width="1.2" stroke-dasharray="5 5"/>'
+
+
+def wire(a, b, colour, bend=-60):
+    (x1, y1), (x2, y2) = p(*a), p(*b)
+    return (
+        f'<path d="M{x1:.1f},{y1:.1f} C{x1:.1f},{y1 + bend * K / 1.55:.1f} {x2:.1f},{y2 + 40 * K / 1.55:.1f} {x2:.1f},{y2:.1f}" '
+        f'fill="none" stroke="{colour}" stroke-width="{max(1.6, 2.6 * K / 1.55):.1f}" stroke-linecap="round"/>'
+    )
+
+
+def grid(width, height):
+    xs = "".join(f'<line x1="{gx}" y1="0" x2="{gx}" y2="{height}"/>' for gx in range(0, width, 30))
+    ys = "".join(f'<line x1="0" y1="{gy}" x2="{width}" y2="{gy}"/>' for gy in range(0, height, 30))
+    return f'<rect width="{width}" height="{height}" fill="{PAPER}"/><g stroke="#ece8df" stroke-width="1">{xs}{ys}</g>'
+
+
+def title_block(title, subtitle):
+    width = 21.5 * len(title) + 30
+    return (
+        f'<rect x="34" y="30" width="{width:.0f}" height="46" rx="4" fill="{RED}" transform="rotate(-1.2 34 30)"/>'
+        f'<text x="50" y="64" font-size="30" font-weight="700" letter-spacing="2" fill="#ffffff">{title}</text>'
+        f'<text x="40" y="104" font-size="15" fill="{MUTED}">{subtitle}</text>'
+    )
+
+
+def svg(width, height, title, body):
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" font-family="{FONT}">
+<title>{title}</title>
+<!-- Generated by scripts/draw_build.py: edit that, not this file. -->
+{grid(width, height)}
+{body}
+</svg>
+"""
+
+
+# The parts. Each draws at the current view; z is where its underside sits.
+
+
+def case(cut=False):
+    """The bottom of the case: an open tray, camera window on the end, cable hole on the side."""
+    out = [box(0, 0, 0, L, W, H, RED)]
+    out.append(flat_rect(4, 4, H, L - 8, W - 8, shade(RED, 0.45)))
+    window = [(0, 46, 24), (0, 68, 24), (0, 68, 46), (0, 46, 46)]
+    hole_x, hole_y = p(58, W, 14)
+    rx, ry = 7 * K / 1.55, 8 * K / 1.55
+    if cut:
+        dash = ' stroke-dasharray="5 4"'
+        out.append(poly(window, "none", INK, 2, dash))
+        out.append(
+            f'<ellipse cx="{hole_x:.1f}" cy="{hole_y:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="none" stroke="{INK}" stroke-width="2"{dash}/>'
+        )
+    else:
+        out.append(poly(window, "#2b2624", width=1.4))
+        out.append(
+            f'<ellipse cx="{hole_x:.1f}" cy="{hole_y:.1f}" rx="{rx:.1f}" ry="{ry:.1f}" fill="#2b2624" stroke="{INK}" stroke-width="1.2"/>'
+        )
+    return out
+
+
+def power_cable():
+    cx, cy = p(58, W, 14)
+    return f'<path d="M{cx:.1f},{cy:.1f} c{40 * K / 1.55:.1f},{10 * K / 1.55:.1f} {70 * K / 1.55:.1f},{60 * K / 1.55:.1f} {150 * K / 1.55:.1f},{70 * K / 1.55:.1f}" fill="none" stroke="#1b1b1b" stroke-width="{5 * K / 1.55:.1f}" stroke-linecap="round"/>'
+
+
+def lid(z, cut=False, screen=False):
+    """The lid: screen window, six grille holes, button hole, four screws."""
+    top = z + LID
+    out = [box(0, 0, z, L, W, LID, RED)]
+    if cut:
+        dash = ' stroke-dasharray="5 4"'
+        out.append(flat_rect(18, 28, top, 42, 58, "none", INK, 2, dash))
+        out += [
+            ellipse(hx, hy, top, 2.2, "none", INK, 1.6, dash)
+            for hx in (84, 92, 100)
+            for hy in (49, 65)
+        ]
+        out.append(ellipse(140, 57, top, 7.5, "none", INK, 2, dash))
+    else:
+        out.append(flat_rect(18, 28, top, 42, 58, "#1a0507"))
+        if screen:
+            out += screen_face(20, 31, top + 0.1, 38, 52)
+        out += [ellipse(hx, hy, top, 2.2, "#2b0a0d") for hx in (84, 92, 100) for hy in (49, 65)]
+        out.append(ellipse(140, 57, top, 7.5, "#2b0a0d"))
+    out += [
+        ellipse(sx, sy, top, 3.2, shade(RED, 0.6))
+        for sx, sy in ((7, 7), (L - 7, 7), (7, W - 7), (L - 7, W - 7))
+    ]
+    return out
+
+
+def screen_face(x, y, z, dx, dy):
+    """The glass showing the invented creature's Card (the screen's top is the x-min side)."""
+    return [
+        flat_rect(x, y, z, dx, dy, "#0d1117"),
+        flat_rect(x, y, z + 0.01, 0.15 * dx, dy, "#b8262f", width=0),
+        flat_rect(x + 0.8 * dx, y + 0.08 * dy, z + 0.02, 0.15 * dx, 0.84 * dy, "#b9cf8e", width=0),
+        ellipse(x + 0.45 * dx, y + 0.26 * dy, z + 0.03, 0.18 * dy, "#6f8f3a", "#3d5a1d"),
+    ]
+
+
+def display(x, y, z):
+    return [box(x, y, z, 50, 62, 2, "#2463b8"), *screen_face(x + 3, y + 4, z + 2, 44, 54)]
+
+
+def button(x, y, z):
+    return [box(x - 6, y - 6, z, 12, 12, 4, "#2a2a2a"), cylinder(x, y, z + 4, 7, 8, "#ffd21f")]
+
+
+def pi(x, y, z):
+    """Raspberry Pi 3B+: board, 40-pin header, USB and Ethernet block, processor, camera connector."""
+    return [
+        box(x, y, z, 85, 56, 1.6, "#2f9a57"),
+        box(x + 6, y + 2, z + 1.6, 51, 5, 8, "#2a2a2a"),
+        box(x + 66, y + 4, z + 1.6, 19, 48, 14, "#c9ccd1"),
+        box(x + 26, y + 22, z + 1.6, 14, 14, 1.4, "#3a3a3a"),
+        box(x + 10, y + 40, z + 1.6, 3, 16, 5, "#efe6cf"),
+    ]
+
+
+def speaker(x, y, z):
+    return [
+        box(x, y, z, 62, 30, 16, "#2b2b2b"),
+        ellipse(x + 30, y + 15, z + 16, 11, "#4a4a4a"),
+        ellipse(x + 30, y + 15, z + 16.01, 6, "#3a3a3a"),
+    ]
+
+
+def amplifier(x, y, z):
+    return [box(x, y, z, 18, 18, 1.4, "#5b3fa0"), box(x + 12, y + 2, z + 1.4, 5, 14, 6, "#3e9a4a")]
+
+
+def camera(x, y, z):
+    """Camera Module 3 standing on its edge, lens facing the x-min side."""
+    lx, ly = p(x, y + 12, z + 12)
+    return [
+        box(x, y, z, 2, 24, 25, "#2f9a57"),
+        poly(
+            [(x, y + 5, z + 5), (x, y + 19, z + 5), (x, y + 19, z + 19), (x, y + 5, z + 19)],
+            "#2b2b2b",
+            width=1.2,
+        ),
+        f'<ellipse cx="{lx:.1f}" cy="{ly:.1f}" rx="{7 * K / 1.55:.1f}" ry="{8.5 * K / 1.55:.1f}" fill="#101418" stroke="#9aa3ad" stroke-width="2"/>',
+    ]
+
+
+def ribbon(a, b, lift=80):
+    (x1, y1), (x2, y2) = p(*a), p(*b)
+    return f'<path d="M{x1:.1f},{y1:.1f} C{x1 - 1.4 * lift * K / 1.55:.1f},{y1 - 30 * K / 1.55:.1f} {x2 + 0.75 * lift * K / 1.55:.1f},{y2 - lift * K / 1.55:.1f} {x2:.1f},{y2:.1f}" fill="none" stroke="#e9dcb9" stroke-width="{9 * K / 1.55:.1f}" stroke-linecap="round"/>'
+
+
+# The exploded view.
+
+
+def label(anchor, tx, ty, title, note, side):
+    """A leader line from a point on a part to a marker-highlighted label."""
+    ax, ay = p(*anchor)
+    left = side == "left"
+    tw = 12.4 * len(title) + 18
+    rx = tx - tw if left else tx
+    text_x = tx - 7 if left else tx + 7
+    anchor_txt = "end" if left else "start"
+    return f"""<g>
+<polyline points="{ax:.1f},{ay:.1f} {tx + (12 if left else -12):.1f},{ty - 8:.1f} {tx:.1f},{ty - 8:.1f}" fill="none" stroke="{INK}" stroke-width="1.2"/>
+<circle cx="{ax:.1f}" cy="{ay:.1f}" r="3.5" fill="{INK}"/>
+<rect x="{rx:.1f}" y="{ty - 20}" width="{tw:.1f}" height="23" rx="3" fill="{MARKER}" opacity="0.8" transform="rotate(-1 {tx} {ty})"/>
+<text x="{text_x}" y="{ty - 2}" text-anchor="{anchor_txt}" font-size="16" font-weight="700" letter-spacing="1" fill="{INK}">{title}</text>
+<text x="{text_x}" y="{ty + 18}" text-anchor="{anchor_txt}" font-size="13.5" fill="{MUTED}">{note}</text>
+</g>"""
+
+
+def column(items, tx, side, top=150, gap=74):
+    """Labels in one column, each as level with its anchor as the others allow."""
+    items = sorted(items, key=lambda item: p(*item[0])[1])
+    out, y = [], top
+    for anchor, title, note in items:
+        y = max(y, p(*anchor)[1] + 8)
+        out.append(label(anchor, tx, y, title, note, side))
+        y += gap
+    return out
+
+
+def exploded():
+    view(430, 742, 1.55)
+    z_pi, z_mid, z_top, z_lid = 105, 162, 222, 304
+    out = [
+        guide((40, 57, z_top), (40, 57, z_lid)),
+        guide((92, 57, z_mid + 16), (92, 57, z_lid)),
+        guide((140, 57, z_top + 8), (140, 57, z_lid)),
+        guide((100, 57, z_pi), (100, 57, H)),
+        guide((-52, 57, 34), (0, 57, 34)),
+    ]
+    out += case()
+    out.append(power_cable())
+    out += pi(62, 30, z_pi)
+    out.append(ribbon((73.5, 78, z_pi + 6), (-48, 57, 46)))
+    out += amplifier(118, 70, z_mid)
+    out += speaker(62, 40, z_mid)
+    out += [
+        wire((74, 34, z_pi + 9.6), (30, 70, z_top), WIRES[0]),
+        wire((80, 34, z_pi + 9.6), (40, 80, z_top), WIRES[1]),
+        wire((90, 34, z_pi + 9.6), (50, 84, z_top), WIRES[2]),
+        wire((104, 34, z_pi + 9.6), (124, 79, z_mid), WIRES[3], bend=-40),
+        wire((112, 34, z_pi + 9.6), (138, 62, z_top), WIRES[4], bend=-80),
+    ]
+    out += display(14, 26, z_top)
+    out += button(140, 57, z_top)
+    out += lid(z_lid)
+    out += camera(-54, 45, 22)
+
+    labels = column(
+        [
+            ((30, 6, z_lid + LID), "LID", "window, speaker grille, button hole: cut by hand"),
+            ((14, 57, z_top + 1), "2-INCH DISPLAY", "ST7789, 320 × 240, on the SPI pins"),
+            ((62, 55, z_mid + 8), "SPEAKER", "4 Ω, about 3 W, in its own box"),
+            ((62, 50, z_pi + 1), "RASPBERRY PI 3B+", "runs it all; the Dex lives on its SD card"),
+            ((-54, 57, 47), "CAMERA MODULE 3", "on the end wall, on a ribbon cable"),
+        ],
+        372,
+        "left",
+    ) + column(
+        [
+            ((146, 57, z_top + 12), "PUSH BUTTON", "press · hold · long hold"),
+            ((136, 88, z_mid + 1), "MAX98357A", "I2S amplifier, drives the speaker"),
+            ((100, 33, z_pi + 9.6), "JUMPER WIRES", "header to parts: see the wiring diagram"),
+            ((L, W, 30), "CASE", "any box the Pi and its wires fit in"),
+        ],
+        835,
+        "right",
+    )
+    body = title_block(
+        "HOW IT'S BUILT", "Exploded view · parts from docs/hardware.md · illustration, not to scale"
+    )
+    body += "\n" + "\n".join(out + labels)
+    title = "Exploded view of the device: lid, display, button, speaker, amplifier, Raspberry Pi, camera and case"
+    return svg(1200, 900, title, body)
+
+
+# The six build steps.
+
+STEP_K = 1.2  # pixels per mm in the step drawings
+
+
+def step_parts():
+    view(16, 0, STEP_K)
+    out = pi(0, 0, 0)
+    out += speaker(0, 70, 0)
+    out += display(100, 8, 0)
+    out += amplifier(110, 90, 0)
+    out += button(150, 100, 0)
+    out += camera(-40, 20, 0)
+    for i, colour in enumerate(WIRES):
+        out.append(wire((70 + 6 * i, 140, 0), (140 + 6 * i, 140, 0), colour, bend=-30))
+    return out
+
+
+def step_lid():
+    view(0, 0, STEP_K)
+    return lid(0, cut=True)
+
+
+def step_case():
+    view(0, 0, STEP_K)
+    return case(cut=True)
+
+
+def step_wire():
+    view(24, 0, STEP_K)
+    out = pi(30, 30, 0)
+    out += display(-40, 10, 30)
+    out += amplifier(100, 110, 20)
+    out += button(150, 120, 25)
+    out += speaker(30, 120, 0)
+    out += [
+        wire((36, 32, 9.6), (-15, 41, 30), WIRES[0], bend=-30),
+        wire((42, 32, 9.6), (-5, 56, 30), WIRES[1], bend=-30),
+        wire((50, 32, 9.6), (5, 66, 30), WIRES[2], bend=-30),
+        wire((62, 32, 9.6), (105, 120, 21.4), WIRES[3], bend=-30),
+        wire((76, 32, 9.6), (150, 120, 37), WIRES[4], bend=-50),
+    ]
+    out.append(ribbon((41.5, 78, 6), (-30, 60, 25), lift=40))
+    out += camera(-40, 48, 0)
+    return out
+
+
+def step_mount():
+    """An x-ray of the open case: the near walls are drawn see-through."""
+    view(0, 0, STEP_K)
+    out = [
+        flat_rect(0, 0, 0, L, W, shade(RED, 0.7)),
+        poly([(L, 0, 0), (L, W, 0), (L, W, H), (L, 0, H)], shade(RED, 0.8)),
+        poly([(0, 0, 0), (L, 0, 0), (L, 0, H), (0, 0, H)], shade(RED, 0.74)),
+    ]
+    out += pi(70, 30, 0)
+    out.append(ribbon((81.5, 78, 6), (6, 57, 40), lift=30))
+    out += camera(2, 45, 22)
+    out += amplifier(120, 6, 0)
+    near = ' fill-opacity="0.1"'
+    out.append(poly([(0, 0, 0), (0, W, 0), (0, W, H), (0, 0, H)], RED, INK, 1.6, near))
+    out.append(poly([(0, W, 0), (L, W, 0), (L, W, H), (0, W, H)], RED, INK, 1.6, near))
+    out.append(poly([(0, 0, H), (L, 0, H), (L, W, H), (0, W, H)], "none", INK, 1.6))
+    out.append(power_cable())
+    return out
+
+
+def step_done():
+    view(0, 0, STEP_K)
+    out = case()
+    out.append(power_cable())
+    out += lid(H, screen=True)
+    out += button(140, 57, H + LID - 4)
+    return out
+
+
+STEPS = [
+    (
+        "GET THE PARTS",
+        step_parts,
+        [
+            "Pi 3B+, display, camera, amplifier,",
+            "speaker, button, wires: about 100 EUR.",
+            "List: docs/hardware.md",
+        ],
+    ),
+    (
+        "CUT THE LID",
+        step_lid,
+        [
+            "Mark the screen window, six grille",
+            "holes and the button hole.",
+            "Cut, drill, then file the edges.",
+        ],
+    ),
+    (
+        "CUT THE CASE",
+        step_case,
+        [
+            "A window for the camera on the end",
+            "under the screen, and a hole for",
+            "the power cable on the side.",
+        ],
+    ),
+    (
+        "WIRE IT",
+        step_wire,
+        [
+            "Pi unplugged. 15 jumper wires and",
+            "the camera ribbon, pin by pin from",
+            "the wiring table.",
+        ],
+    ),
+    (
+        "MOUNT IT",
+        step_mount,
+        [
+            "Fix each part behind its opening:",
+            "camera at its window; display, speaker",
+            "and button under the lid.",
+        ],
+    ),
+    (
+        "CLOSE AND SET UP",
+        step_done,
+        [
+            "Screw the lid on, plug it in and run",
+            "./setup.sh: under 30 minutes,",
+            "with ✔ or ✘ for every phase.",
+        ],
+    ),
+]
+
+
+def build_steps():
+    width, height = 1200, 1060
+    panel_w, panel_h, gap, left, top = 366, 440, 21, 30, 140
+    body = [
+        title_block(
+            "BUILD IT IN SIX STEPS", "From parts to a working device · illustration, not to scale"
+        )
+    ]
+    for i, (name, draw, notes) in enumerate(STEPS):
+        col, row = i % 3, i // 3
+        x0, y0 = left + col * (panel_w + gap), top + row * (panel_h + gap)
+        body.append(
+            f'<rect x="{x0}" y="{y0}" width="{panel_w}" height="{panel_h}" rx="10" fill="#ffffff" fill-opacity="0.75" stroke="{INK}" stroke-width="1.6"/>'
+        )
+        body.append(f'<circle cx="{x0 + 34}" cy="{y0 + 36}" r="20" fill="{RED}"/>')
+        body.append(
+            f'<text x="{x0 + 34}" y="{y0 + 44}" font-size="22" font-weight="700" fill="#ffffff" text-anchor="middle">{i + 1}</text>'
+        )
+        tw = 12.4 * len(name) + 18
+        body.append(
+            f'<rect x="{x0 + 64}" y="{y0 + 22}" width="{tw:.0f}" height="26" rx="3" fill="{MARKER}" opacity="0.8" transform="rotate(-1 {x0 + 64} {y0 + 22})"/>'
+        )
+        body.append(
+            f'<text x="{x0 + 72}" y="{y0 + 42}" font-size="17" font-weight="700" letter-spacing="1" fill="{INK}">{name}</text>'
+        )
+        # The drawing: centre the case-sized area in the panel.
+        cx = x0 + panel_w / 2
+        parts = draw()
+        ox = cx - (L + W) * C * K / 2 + 4
+        oy = y0 + 262
+        body.append(f'<g transform="translate({ox:.1f},{oy:.1f})">' + "\n".join(parts) + "</g>")
+        for j, line in enumerate(notes):
+            body.append(
+                f'<text x="{x0 + 24}" y="{y0 + panel_h - 78 + j * 22}" font-size="15.5" fill="{INK}">{line}</text>'
+            )
+        if col < 2:
+            ax, ay = x0 + panel_w + 2, y0 + panel_h / 2
+            body.append(
+                f'<path d="M{ax - 6},{ay - 9} L{ax + 12},{ay} L{ax - 6},{ay + 9} Z" fill="{RED}"/>'
+            )
+    # The turn from the end of the first row to the start of the second.
+    if True:
+        y = top + panel_h + gap / 2
+        body.append(
+            f'<path d="M{left + 3 * panel_w + 2 * gap - 40},{y} H{left + 40}" fill="none" stroke="{RED}" stroke-width="2.4" stroke-dasharray="7 6"/>'
+        )
+        body.append(
+            f'<path d="M{left + 40},{y - 8} L{left + 26},{y} L{left + 40},{y + 8} Z" fill="{RED}"/>'
+        )
+    title = "Six build steps: get the parts, cut the lid, cut the case, wire it, mount it, close it and run setup"
+    return svg(width, height, title, "\n".join(body))
+
+
+def main():
+    for name, draw in (("exploded.svg", exploded), ("build-steps.svg", build_steps)):
+        out = IMAGES / name
+        out.write_text(draw())
+        print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

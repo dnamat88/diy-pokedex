@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" font-family="Segoe UI, Helvetica Neue, DejaVu Sans, Arial, sans-serif">
+<title>diy-pokedex: a handheld Pokédex you build with a Raspberry Pi</title>
+<!-- Drawn by hand for the README, in the colours of pokedex/screens.py. The creature is the invented one of the tests. -->
+<defs>
+  <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#c92f39"/>
+    <stop offset="1" stop-color="#a8222b"/>
+  </linearGradient>
+  <radialGradient id="lens" cx="0.38" cy="0.35" r="0.7">
+    <stop offset="0" stop-color="#7cc0f0"/>
+    <stop offset="0.55" stop-color="#3c9be0"/>
+    <stop offset="1" stop-color="#1f6aa8"/>
+  </radialGradient>
+  <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+    <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+
+<!-- shell -->
+<rect x="0" y="0" width="1200" height="340" rx="28" fill="url(#shell)"/>
+<path d="M0 262 H500 L540 300 H1200 V312 A28 28 0 0 1 1172 340 H28 A28 28 0 0 1 0 312 Z" fill="#7d151c"/>
+<path d="M0 262 H500 L540 300 H1200" fill="none" stroke="#4d0d12" stroke-width="4"/>
+
+<!-- lens and LEDs -->
+<circle cx="96" cy="88" r="56" fill="url(#glow)"/>
+<circle cx="96" cy="88" r="46" fill="#f2f2f2"/>
+<circle cx="96" cy="88" r="38" fill="url(#lens)"/>
+<ellipse cx="82" cy="73" rx="12" ry="8" fill="#d8eeff" opacity="0.9"/>
+<circle cx="178" cy="62" r="11" fill="#ff4d4d" stroke="#4d0d12" stroke-width="3"/>
+<circle cx="214" cy="62" r="11" fill="#ffc93c" stroke="#4d0d12" stroke-width="3"/>
+<circle cx="250" cy="62" r="11" fill="#5ee36a" stroke="#4d0d12" stroke-width="3"/>
+
+<!-- title -->
+<text x="48" y="206" font-size="76" font-weight="700" fill="#ffffff" letter-spacing="-1">diy-pokedex</text>
+<text x="52" y="246" font-size="23" fill="#ffe9ea">Point it at a Pokémon. Press. It tells you who it is.</text>
+<text x="52" y="318" font-size="20" fill="#ffe9ea" opacity="0.85">Raspberry Pi · one button · EN / FR / IT voices</text>
+
+<!-- screen bezel -->
+<rect x="700" y="34" width="456" height="248" rx="18" fill="#1a0507"/>
+<rect x="716" y="50" width="424" height="216" rx="10" fill="#0d1117"/>
+<!-- header of the screen -->
+<text x="1124" y="82" font-size="20" font-weight="700" fill="#e6edf3" text-anchor="end">Nº 042</text>
+<!-- creature: invented, leaf on its head -->
+<ellipse cx="800" cy="146" rx="50" ry="44" fill="#6f8f3a" stroke="#3d5a1d" stroke-width="4"/>
+<path d="M800 82 L778 112 H822 Z" fill="#9ccc3c" stroke="#5f8a1f" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="783" cy="146" r="6" fill="#f2f2f2"/>
+<circle cx="817" cy="146" r="6" fill="#f2f2f2"/>
+<!-- name and type chips -->
+<text x="878" y="122" font-size="32" font-weight="700" fill="#e6edf3">Mossling</text>
+<rect x="878" y="138" width="86" height="30" rx="15" fill="#3fa129"/>
+<text x="921" y="160" font-size="17" font-weight="700" fill="#ffffff" text-anchor="middle">Leaf</text>
+<rect x="974" y="138" width="96" height="30" rx="15" fill="#c9bb8a"/>
+<text x="1022" y="160" font-size="17" font-weight="700" fill="#2b2a1f" text-anchor="middle">Stone</text>
+<!-- LCD strip with the Description -->
+<rect x="732" y="200" width="392" height="52" rx="6" fill="#b9cf8e"/>
+<text x="748" y="223" font-size="16" fill="#1d3417">It naps on warm rocks.</text>
+<text x="748" y="243" font-size="16" fill="#1d3417">Moss grows on its back.</text>
+<!-- speaker waves: it reads aloud -->
+<g fill="none" stroke="#ffe9ea" stroke-width="4" stroke-linecap="round" transform="translate(-24,0)">
+  <path d="M1094 304 a10 10 0 0 0 0 -14" transform="translate(0,8)"/>
+  <path d="M1104 312 a20 20 0 0 0 0 -30" transform="translate(0,4)"/>
+</g>
+<path d="M1038 304 h10 l12 -10 v28 l-12 -10 h-10 Z" fill="#ffe9ea"/>
+<!-- grille -->
+<g fill="#4d0d12">
+  <rect x="1120" y="292" width="8" height="30" rx="4"/>
+  <rect x="1136" y="292" width="8" height="30" rx="4"/>
+  <rect x="1152" y="292" width="8" height="30" rx="4"/>
+</g>
+</svg>
