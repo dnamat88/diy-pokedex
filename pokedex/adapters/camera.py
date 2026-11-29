@@ -13,6 +13,14 @@ A camera with autofocus (Camera Module 3) focuses continuously, as a phone
 does, at its fast speed (the normal one eases in too slowly for a hand-held
 device): the Preview shows it focusing, and a Press captures what is already
 sharp, without waiting for a focus sweep. A fixed-focus camera (v2) skips it.
+
+The device is held in one hand and a Press shakes it, so the exposure uses the
+tuning file's "short" mode: a shorter shutter with more analogue gain freezes
+the shake (on a Camera Module 3 indoors, about 20 ms instead of about 60 ms).
+It costs a little noise in dim light; in hand-held trials on a Pi 3B+ the
+Frame came out sharper and about 25 ms sooner. Waiting for focus, keeping the
+sharpest of 3 Frames and fusing 4 aligned Frames were measured too and left
+out: each cost 130–440 ms for little or no gain (#76).
 """
 
 import io
@@ -44,13 +52,17 @@ class PiCamera:
             )
         )
         camera.start()
-        if "AfMode" in camera.camera_controls:
-            from libcamera import controls
+        from libcamera import controls
 
-            focus = {"AfMode": controls.AfModeEnum.Continuous}
+        settings = {}
+        if "AeExposureMode" in camera.camera_controls:
+            settings["AeExposureMode"] = controls.AeExposureModeEnum.Short
+        if "AfMode" in camera.camera_controls:
+            settings["AfMode"] = controls.AfModeEnum.Continuous
             if "AfSpeed" in camera.camera_controls:
-                focus["AfSpeed"] = controls.AfSpeedEnum.Fast
-            camera.set_controls(focus)
+                settings["AfSpeed"] = controls.AfSpeedEnum.Fast
+        if settings:
+            camera.set_controls(settings)
         self._camera = camera
 
     def capture(self) -> bytes:
