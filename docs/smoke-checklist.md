@@ -45,6 +45,7 @@ Then `sudo systemctl start pokedex`.
 - [ ] After a reboot, "Starting…" and "Recognition by AI (online)" appear within 5 s of the service starting, then Idle.
 - [ ] Idle shows the Preview: what the camera sees, the right way up, smooth (about 10 pictures a second), with the ring and "Point at a Pokémon" readable over it, inside the dark glass of the red shell. A Press answers as fast as with the Preview off. The screens fill the panel: no black bands at the sides.
 - [ ] With a Camera Module 3, the Preview comes into focus by itself on a toy 10–20 cm away.
+- [ ] A hand-held Press on a toy in ordinary indoor light gives a Frame without motion blur, and the Preview is not visibly grainy.
 - [ ] **Press** on a known toy or trading card: "Hold still…", "Looking…", then its Card, with the start of the Description on the green strip; the Description is read aloud. The LED at the top is amber during the Scan and green on the Card.
 - [ ] On a Card with a long Description, the text on the green strip starts moving up about 2 s after the Reading starts, a little at a time, about one line every 2–3 s, and stops at the end; the Reading does not stutter while it moves. When the Reading is over, the strip shows the last lines.
 - [ ] **Press during a Reading** stops it and goes back to Idle and its Preview; so does a Press on the Card after the Reading. A Press during "Looking…" is ignored.
