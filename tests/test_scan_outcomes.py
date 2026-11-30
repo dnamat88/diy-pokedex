@@ -14,7 +14,7 @@ from collections.abc import Callable
 import pytest
 
 from pokedex.config import Config
-from pokedex.dex import Dex
+from pokedex.dex import Dex, Entry
 from pokedex.language import Language
 from pokedex.ports import VisionError
 from pokedex.recognition import Cause
@@ -111,6 +111,35 @@ def test_an_unexpected_error_in_the_scan_is_something_went_wrong_and_the_app_kee
     assert any(record.levelno == logging.ERROR and record.exc_info for record in caplog.records), (
         "the unexpected error was not logged"
     )
+
+
+def test_an_unexpected_error_after_a_match_is_something_went_wrong_and_the_app_keeps_running(
+    config: Config,
+    fakes: FakePorts,
+    dex: Dex,
+    golden: Golden,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Recognition finds a Match, then reading its Entry from the Dex breaks: outside
+    # recognise, so nothing names a cause, and the Scan ends as an unknown failure.
+    entry = dex.entry
+    broken = [RuntimeError("an invented bug")]
+
+    def entry_once_broken(dex_number: int, form: str | None, language: Language) -> Entry:
+        if broken:
+            raise broken.pop()
+        return entry(dex_number, form, language)
+
+    monkeypatch.setattr(dex, "entry", entry_once_broken)
+    fakes.vision.replies += [MOSSLING_REPLY, MOSSLING_REPLY]
+    with running(config, fakes, dex):
+        boot_to_idle(fakes)
+        press(fakes)
+        golden(fakes.display.wait_for(LOOKING + 2)[LOOKING + 1], "scan_failure_unknown-en")
+
+        # Still running: the next Press scans and shows the Card.
+        press(fakes)
+        golden(fakes.display.wait_for(LOOKING + 6)[LOOKING + 5], "card-en")
 
 
 @pytest.mark.parametrize(

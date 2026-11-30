@@ -203,7 +203,7 @@ def test_recognition_finds_a_form_written_with_a_hyphen(data_dir: Path) -> None:
         threshold=0.6,
         on_captured=lambda: None,
     )
-    assert result == Match(dex_number=MOSSLING, form="mega x", confidence=0.9, uncertain=False)
+    assert result == Match(dex_number=MOSSLING, form="mega x", uncertain=False)
 
 
 # Description choice

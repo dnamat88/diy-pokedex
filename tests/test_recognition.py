@@ -105,12 +105,12 @@ def test_a_failing_capture_is_a_camera_scan_failure(dex: Dex) -> None:
 def test_a_confidence_below_the_threshold_is_an_uncertain_match(dex: Dex) -> None:
     result = reply(mossling(0.59), dex)
     # Still a Match, never a No match.
-    assert result == Match(dex_number=MOSSLING, form=None, confidence=0.59, uncertain=True)
+    assert result == Match(dex_number=MOSSLING, form=None, uncertain=True)
 
 
 def test_a_confidence_at_the_threshold_is_a_plain_match(dex: Dex) -> None:
     result = reply(mossling(0.6), dex)
-    assert result == Match(dex_number=MOSSLING, form=None, confidence=0.6, uncertain=False)
+    assert result == Match(dex_number=MOSSLING, form=None, uncertain=False)
 
 
 def test_the_threshold_is_the_one_passed_in(dex: Dex) -> None:
@@ -124,7 +124,7 @@ def test_the_threshold_is_the_one_passed_in(dex: Dex) -> None:
 
 def test_a_named_species_is_a_match_resolved_in_the_dex(dex: Dex) -> None:
     result = reply(mossling(0.93), dex)
-    assert result == Match(dex_number=MOSSLING, form=None, confidence=0.93, uncertain=False)
+    assert result == Match(dex_number=MOSSLING, form=None, uncertain=False)
 
 
 def test_the_models_dex_number_is_never_trusted(dex: Dex) -> None:
@@ -187,15 +187,13 @@ def test_a_prefix_alone_is_not_stripped_to_nothing() -> None:
 
 def test_a_prefixed_species_resolves_with_its_form(dex: Dex) -> None:
     result = reply('{"species": "Frostian Mossling", "form": "Frostian", "confidence": 0.8}', dex)
-    assert result == Match(dex_number=MOSSLING, form=FROSTIAN, confidence=0.8, uncertain=False)
+    assert result == Match(dex_number=MOSSLING, form=FROSTIAN, uncertain=False)
 
 
 def test_a_regional_prefix_without_a_form_label_resolves_with_that_form(dex: Dex) -> None:
     prefix = sorted(REGIONAL_PREFIXES)[0]
     text = json.dumps({"species": f"{prefix.title()} Mossling", "form": None, "confidence": 0.8})
-    assert reply(text, dex) == Match(
-        dex_number=MOSSLING, form=prefix, confidence=0.8, uncertain=False
-    )
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=prefix, uncertain=False)
 
 
 def test_a_prefixed_name_the_dex_cannot_resolve_is_no_match(dex: Dex) -> None:
