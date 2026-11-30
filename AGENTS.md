@@ -50,7 +50,7 @@ Device trials: `scripts/deploy-pi <branch> [setup flags]` pushes the branch, the
 
 Each module's docstring is its spec; read it before changing the module.
 
-- `device.py`: the pure `step(state, event) -> (state, effects)`, every screen and Gesture policy. `app.py`, the runtime, carries out the effects (one main thread, one event queue, workers that post back); `preview.py` decides, for it, when to ask the camera for a Preview picture and which ones are drawn.
+- `device.py`: the pure `step(state, event) -> (state, effects)`, every screen and Gesture policy. `core.py`, the pure core around it: `Core.handle(item) -> commands` feeds Device, the GestureDetector and the Preview pacing (when to ask the camera for a Preview picture, which ones are drawn) in their order. `app.py`, the runtime, carries out the commands (one main thread, one event queue, workers that post back).
 - `recognition.py` (Frame → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (panel-sized images, EN/FR/IT text).
 - `prefetch.py`, `selftest.py`, `setup.py`: the non-app commands.
 - `language.py`: the supported Languages, in the order a Hold cycles through them.
