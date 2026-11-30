@@ -56,7 +56,6 @@ _KEY_STATUSES = {401, 403}  # the API key (or Account ID) is missing, wrong or n
 class Match:
     dex_number: int  # from the Dex, never from the model
     form: str | None  # a Form label, or None for the Default Form
-    confidence: float
     uncertain: bool  # Confidence below the threshold: an Uncertain match
 
 
@@ -115,7 +114,6 @@ def recognise(
     return Match(
         dex_number=dex_number,
         form=form,
-        confidence=float(confidence),
         uncertain=confidence < threshold,
     )
 
