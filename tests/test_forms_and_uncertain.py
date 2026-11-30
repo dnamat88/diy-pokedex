@@ -54,25 +54,12 @@ def test_a_form_the_dex_does_not_know_shows_the_default_form_with_form_unknown(
     golden(scan(config, fakes, dex, reply, language), f"card_form_unknown-{language}")
 
 
-def test_a_confidence_below_the_threshold_is_an_uncertain_match(
+def test_an_uncertain_match_shows_its_card_with_a_question_mark(
     config: Config, fakes: FakePorts, dex: Dex, golden: Golden
 ) -> None:
-    assert config.recognition.confidence_threshold == 0.6
-    reply = {"species": "Mossling", "form": None, "confidence": 0.59}
-    # Still a Match: the Card is shown, with an amber "?" after the name.
-    golden(scan(config, fakes, dex, reply), "card_uncertain-en")
-
-
-def test_a_confidence_at_the_threshold_is_a_plain_match(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
-) -> None:
-    reply = {"species": "Mossling", "form": None, "confidence": 0.6}
-    golden(scan(config, fakes, dex, reply), "card-en")
-
-
-def test_the_threshold_comes_from_config(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
-) -> None:
+    # The threshold's edges are tested on Recognition itself (tests/test_recognition.py);
+    # here a raised threshold also shows the app passes the one from config.
     config = replace(config, recognition=replace(config.recognition, confidence_threshold=0.95))
     reply = {"species": "Mossling", "form": None, "confidence": 0.93}
+    # Still a Match: the Card is shown, with an amber "?" after the name.
     golden(scan(config, fakes, dex, reply), "card_uncertain-en")
