@@ -4,6 +4,8 @@ Items in, Commands out: no threads, no Clock, no hardware. The Preview's own rul
 (when a picture is asked for, which ones are drawn) are in test_preview.py.
 """
 
+import pytest
+
 from pokedex.config import Config
 from pokedex.core import AskPreview, Command, Core, Draw
 from pokedex.device import (
@@ -53,6 +55,11 @@ def test_start_draws_starting_up_and_starts_the_camera_and_the_voice(config: Con
         StartCamera(),
         LoadVoice(Language.EN),
     ]
+
+
+def test_handle_before_start_is_a_clear_error(config: Config) -> None:
+    with pytest.raises(RuntimeError, match=r"before Core\.start\(\)"):
+        Core(config).handle(Tick(0.0))
 
 
 def test_a_tick_goes_to_device_before_the_gestures_it_gives(config: Config) -> None:

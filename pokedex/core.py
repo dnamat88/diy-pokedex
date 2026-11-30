@@ -1,7 +1,8 @@
 """The runtime's core: Device, the GestureDetector and the Preview pacing, in their order.
 
-Pure: no threads, Clock or hardware. ``app.py`` hands it each item it takes off
-the queue (``handle``) and carries out the Commands it returns, in order. Items
+Pure: no threads, Clock or hardware. ``app.py`` boots it once (``start``), then
+hands it each item it takes off the queue (``handle``) and carries out the
+Commands it returns, in order. ``handle`` before ``start`` is a RuntimeError. Items
 are raw button edges, Ticks, Device's other events and Preview pictures.
 Commands are Device's effects, except that a ``Render`` becomes a ``Draw`` with
 the Preview picture to draw under it already chosen, plus ``AskPreview``.
@@ -87,6 +88,7 @@ type Command = (
 class Core:
     def __init__(self, config: Config) -> None:
         self._config = config
+        self._state: device.State | None = None  # Device's, from start() on
         self._gestures = GestureDetector(
             hold_s=config.gestures.hold_s, long_hold_s=config.gestures.long_hold_s
         )
@@ -116,6 +118,8 @@ class Core:
 
     def handle(self, item: Item) -> list[Command]:
         """The Commands that ``item`` calls for, in the order to carry them out."""
+        if self._state is None:
+            raise RuntimeError("Core.handle() was called before Core.start()")
         match item:
             case ButtonEdge():
                 self._gestures, gestures = self._gestures.edge(item)
@@ -131,6 +135,7 @@ class Core:
                 return self._step(item)
 
     def _step(self, event: Event) -> list[Command]:
+        assert self._state is not None  # handle() checked start() came first
         self._state, effects = device.step(self._state, event)
         return self._commands(effects)
 

@@ -80,13 +80,15 @@ class _WorkerCrashed:
 
 
 @dataclass(frozen=True)
-class _Picture:
-    """A Preview picture from the Preview worker, not yet stamped with the Clock time."""
+class _UnstampedPicture:
+    """A Preview picture from the Preview worker; the main loop stamps it with the Clock
+    time it is handled, making it Core's ``PreviewPicture``."""
 
     picture: Image
 
 
-type _Queued = Item | _Picture | _Stop | _WorkerCrashed
+# What the main loop takes off the queue: Core's Items, plus what only the runtime handles.
+type _Queued = Item | _UnstampedPicture | _Stop | _WorkerCrashed
 
 
 def take[T](items: Sequence[T]) -> tuple[T, list[T]]:
@@ -131,7 +133,7 @@ class App:
                     return
                 case _WorkerCrashed(error):
                     raise error
-                case _Picture(picture):  # the time it is handled, for the next ask
+                case _UnstampedPicture(picture):  # the time it is handled, for the next ask
                     at = self._ports.clock.now()
                     self._carry_out(self._core.handle(PreviewPicture(picture, at)))
                 case item:
@@ -154,7 +156,7 @@ class App:
         item, self._pending = take(self._pending)
         return item
 
-    def _post(self, event: Event | _Picture) -> None:
+    def _post(self, event: Event | _UnstampedPicture) -> None:
         self._queue.put(event)
 
     def _carry_out(self, commands: list[Command]) -> None:
@@ -201,7 +203,7 @@ class App:
             except Exception:
                 log.exception("the Preview stopped")
                 return
-            self._post(_Picture(picture))
+            self._post(_UnstampedPicture(picture))
 
     def _scan(self, scan_id: int) -> None:
         """Post the Scan's outcome: for a Match, its Entry in every Language (Device needs them
