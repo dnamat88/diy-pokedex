@@ -31,6 +31,7 @@ from pokedex.gestures import Hold, Press
 from pokedex.language import Language
 from pokedex.screens import PANEL, Card, Idle, ScanInProgress, ScanStep, description_overflow
 from tests.dex_fixtures import long_mossling_entries
+from tests.harness import TIMING
 
 SHOWN = 1000.0  # when the Card shows
 FIRST_STEP = SHOWN + SCROLL_PAUSE_S
@@ -41,10 +42,7 @@ def scanning(*, voice_loading: bool = False, panel: tuple[int, int] = PANEL) -> 
         ScanInProgress(ScanStep.RECOGNITION),
         Language.EN,
         now=SHOWN,
-        message_timeout_s=10.0,
-        no_match_s=3.0,
-        toast_s=1.5,
-        turning_off_s=1.0,
+        timing=TIMING,
         scan_id=1,
         voice_loading=voice_loading,
         panel=panel,

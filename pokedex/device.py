@@ -47,6 +47,7 @@ reply whose id is not the one Device is waiting for is dropped.
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from pokedex.config import TimingConfig
 from pokedex.dex import Entry
 from pokedex.gestures import Hold, HoldProgress, LongHold, Press
 from pokedex.language import Language, next_language
@@ -219,10 +220,8 @@ class State:
     screen: ScreenState
     language: Language
     now: float  # Clock time of the last Tick (or of boot, before the first)
-    message_timeout_s: float  # how long a Scan failure stays on screen
-    no_match_s: float  # how long No match stays on screen
-    toast_s: float  # how long the Language toast stays on screen
-    turning_off_s: float  # how long "Turning off…" stays on screen before black and PowerOff
+    # How long a Scan failure, No match, the Language toast and "Turning off…" stay on screen.
+    timing: TimingConfig
     scan_id: int = 0  # the most recent Scan; replies for any other are dropped
     message_until: float = 0.0  # when the message on screen, if any, gives way to Idle
     # The Hold overlay is up (the button is down past the Press threshold), its bar this
@@ -242,10 +241,7 @@ def start(
     language: Language,
     *,
     now: float,
-    message_timeout_s: float,
-    no_match_s: float,
-    toast_s: float,
-    turning_off_s: float,
+    timing: TimingConfig,
     panel: Panel = PANEL,
 ) -> tuple[State, list[Effect]]:
     """The state at boot, and the effects that get the device going."""
@@ -253,10 +249,7 @@ def start(
         screen=StartingUp(),
         language=language,
         now=now,
-        message_timeout_s=message_timeout_s,
-        no_match_s=no_match_s,
-        toast_s=toast_s,
-        turning_off_s=turning_off_s,
+        timing=timing,
         panel=panel,
         voice_loading=True,  # asked for just below
     )
@@ -276,7 +269,7 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
                 state,
                 hold_percent=None,
                 toast_until=None,
-                power_off_at=state.now + state.turning_off_s,
+                power_off_at=state.now + state.timing.turning_off_s,
             )
             new, effects = _show(state, ShuttingDown())
             return new, [*stop, *effects]
@@ -312,7 +305,7 @@ def step(state: State, event: Event) -> tuple[State, list[Effect]]:
                 state,
                 language=language,
                 hold_percent=None,
-                toast_until=state.now + state.toast_s,
+                toast_until=state.now + state.timing.toast_s,
             )
             match state.screen:
                 case Card(entries) as card:
@@ -404,7 +397,8 @@ def _scrolled(state: State) -> State:
 
 
 def _show_message(state: State, message: Message) -> tuple[State, list[Effect]]:
-    seconds = state.no_match_s if isinstance(message, NoMatchMessage) else state.message_timeout_s
+    timing = state.timing
+    seconds = timing.no_match_s if isinstance(message, NoMatchMessage) else timing.message_timeout_s
     until = state.now + seconds
     return _show(replace(state, message_until=until), message)
 

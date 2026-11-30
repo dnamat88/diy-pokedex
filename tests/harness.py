@@ -6,10 +6,15 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from pokedex.app import App
-from pokedex.config import Config
+from pokedex.config import Config, TimingConfig
 from pokedex.dex import Dex
 from pokedex.language import Language
 from tests.fakes import WAIT_S, FakePorts
+
+# Durations for tests that build a Device ``State`` by hand.
+TIMING = TimingConfig(
+    tick_s=0.05, message_timeout_s=10.0, toast_s=1.5, turning_off_s=1.0, no_match_s=3.0
+)
 
 
 @contextmanager
