@@ -1,6 +1,8 @@
-"""Recognition response parsing, against a scripted fake Vision and an invented Dex."""
+"""Recognition: the Capture, then the reply parsed, against a fake camera, a scripted fake
+Vision and an invented Dex."""
 
 import json
+from collections.abc import Callable
 
 import pytest
 
@@ -16,30 +18,113 @@ from pokedex.recognition import (
     strip_prefix,
 )
 from tests.dex_fixtures import FROSTIAN, MOSSLING
-from tests.fakes import FakeVision
+from tests.fakes import FakeCamera, FakeVision
 
-FRAME = b"\xff\xd8 an invented frame"
+THRESHOLD = 0.6
 
 
-def reply(text: str, dex: Dex) -> Match | NoMatch:
+def run(
+    vision: FakeVision,
+    dex: Dex,
+    *,
+    camera: FakeCamera | None = None,
+    threshold: float = THRESHOLD,
+    on_captured: Callable[[], None] = lambda: None,
+) -> Match | NoMatch:
+    return recognise(
+        camera=camera or FakeCamera(),
+        vision=vision,
+        dex=dex,
+        threshold=threshold,
+        on_captured=on_captured,
+    )
+
+
+def reply(text: str, dex: Dex, *, threshold: float = THRESHOLD) -> Match | NoMatch:
     vision = FakeVision()
     vision.replies.append(text)
-    return recognise(FRAME, vision=vision, dex=dex)
+    return run(vision, dex, threshold=threshold)
 
 
-def test_sends_the_frame_with_a_prompt_asking_for_structured_json(dex: Dex) -> None:
+def mossling(confidence: float) -> str:
+    return json.dumps({"species": "Mossling", "form": None, "confidence": confidence})
+
+
+# --- The Capture ---------------------------------------------------------------
+
+
+def test_sends_the_captured_frame_with_a_prompt_asking_for_structured_json(dex: Dex) -> None:
+    camera = FakeCamera()
+    camera.frame = b"\xff\xd8 an invented frame"
     vision = FakeVision()
     vision.replies.append('{"species": null, "form": null, "confidence": 0.0}')
-    recognise(FRAME, vision=vision, dex=dex)
+    run(vision, dex, camera=camera)
     [(jpeg, prompt)] = vision.asked
-    assert jpeg == FRAME
+    assert jpeg == camera.frame
     for field in ('"species"', '"form"', '"confidence"', "JSON", "English"):
         assert field in prompt
 
 
+def test_on_captured_is_called_once_after_the_capture_and_before_vision(dex: Dex) -> None:
+    camera = FakeCamera()
+    vision = FakeVision()
+    vision.replies.append(mossling(0.9))
+    seen: list[tuple[int, int]] = []  # (Captures taken, questions asked) at each call
+
+    def on_captured() -> None:
+        seen.append((camera.captures, len(vision.asked)))
+
+    run(vision, dex, camera=camera, on_captured=on_captured)
+    assert seen == [(1, 0)]
+
+
+def test_on_captured_is_called_even_when_recognition_then_fails(dex: Dex) -> None:
+    vision = FakeVision()
+    vision.replies.append(VisionError(None, "invented DNS failure"))
+    calls: list[None] = []
+    with pytest.raises(ScanFailure):
+        run(vision, dex, on_captured=lambda: calls.append(None))
+    assert len(calls) == 1
+
+
+def test_a_failing_capture_is_a_camera_scan_failure(dex: Dex) -> None:
+    camera = FakeCamera()
+    camera.broken = OSError("invented sensor timeout")
+    vision = FakeVision()
+    calls: list[None] = []
+    with pytest.raises(ScanFailure) as failure:
+        run(vision, dex, camera=camera, on_captured=lambda: calls.append(None))
+    assert failure.value.cause is Cause.CAMERA
+    assert calls == []  # no Frame was taken
+    assert vision.asked == []
+
+
+# --- Uncertain match -----------------------------------------------------------
+
+
+def test_a_confidence_below_the_threshold_is_an_uncertain_match(dex: Dex) -> None:
+    result = reply(mossling(0.59), dex)
+    # Still a Match, never a No match.
+    assert result == Match(dex_number=MOSSLING, form=None, uncertain=True)
+
+
+def test_a_confidence_at_the_threshold_is_a_plain_match(dex: Dex) -> None:
+    result = reply(mossling(0.6), dex)
+    assert result == Match(dex_number=MOSSLING, form=None, uncertain=False)
+
+
+def test_the_threshold_is_the_one_passed_in(dex: Dex) -> None:
+    result = reply(mossling(0.93), dex, threshold=0.95)
+    assert isinstance(result, Match)
+    assert result.uncertain
+
+
+# --- The reply -----------------------------------------------------------------
+
+
 def test_a_named_species_is_a_match_resolved_in_the_dex(dex: Dex) -> None:
-    result = reply('{"species": "Mossling", "form": null, "confidence": 0.93}', dex)
-    assert result == Match(dex_number=MOSSLING, form=None, confidence=0.93)
+    result = reply(mossling(0.93), dex)
+    assert result == Match(dex_number=MOSSLING, form=None, uncertain=False)
 
 
 def test_the_models_dex_number_is_never_trusted(dex: Dex) -> None:
@@ -102,13 +187,13 @@ def test_a_prefix_alone_is_not_stripped_to_nothing() -> None:
 
 def test_a_prefixed_species_resolves_with_its_form(dex: Dex) -> None:
     result = reply('{"species": "Frostian Mossling", "form": "Frostian", "confidence": 0.8}', dex)
-    assert result == Match(dex_number=MOSSLING, form=FROSTIAN, confidence=0.8)
+    assert result == Match(dex_number=MOSSLING, form=FROSTIAN, uncertain=False)
 
 
 def test_a_regional_prefix_without_a_form_label_resolves_with_that_form(dex: Dex) -> None:
     prefix = sorted(REGIONAL_PREFIXES)[0]
     text = json.dumps({"species": f"{prefix.title()} Mossling", "form": None, "confidence": 0.8})
-    assert reply(text, dex) == Match(dex_number=MOSSLING, form=prefix, confidence=0.8)
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=prefix, uncertain=False)
 
 
 def test_a_prefixed_name_the_dex_cannot_resolve_is_no_match(dex: Dex) -> None:
@@ -190,7 +275,7 @@ def test_a_vision_error_is_a_scan_failure_with_its_cause(
     vision = FakeVision()
     vision.replies.append(error)
     with pytest.raises(ScanFailure) as failure:
-        recognise(FRAME, vision=vision, dex=dex)
+        run(vision, dex)
     assert failure.value.cause is cause
 
 
@@ -198,5 +283,5 @@ def test_a_scan_failure_never_carries_the_error_body(dex: Dex) -> None:
     vision = FakeVision()
     vision.replies.append(VisionError(429, "an invented body that echoes the request"))
     with pytest.raises(ScanFailure) as failure:
-        recognise(FRAME, vision=vision, dex=dex)
+        run(vision, dex)
     assert "invented body" not in str(failure.value)

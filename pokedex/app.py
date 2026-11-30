@@ -9,6 +9,13 @@ about every 50 ms. Raw button edges go through the GestureDetector on the
 main thread, and so does each Tick, so it can report a push still in
 progress; Device only ever sees Gestures. No asyncio, no extra processes.
 
+A Scan's worker calls ``recognise`` (see ``recognition.py``), which does the
+Capture and the Recognition and decides whether a Match is uncertain. The
+worker only turns the outcome into events: ``Captured`` once the Frame is
+taken, then ``Recognised`` with the Entry in every Language (Device needs them
+all for a Hold) or ``ScanFailed`` with the cause. Any other error in it is a
+Scan failure with cause unknown: the app stays up.
+
 A frame can take longer to draw than a Tick lasts (about 190 ms on a Pi 3B+).
 Ticks that queue up back to back while one is drawn are handled as the last
 of them: every Tick rule is "now has passed X", so the earlier ones add
@@ -224,31 +231,29 @@ class App:
         self._ask_for_preview(self._ports.clock.now())  # without waiting for the next Tick
 
     def _scan(self, scan_id: int) -> None:
-        """Post the Scan's outcome. Whatever goes wrong becomes a Scan failure; the app stays up."""
+        """Post the Scan's outcome: for a Match, its Entry in every Language (Device needs them
+        all for a Hold). Whatever goes wrong becomes a Scan failure; the app stays up."""
         try:
-            recognised = self._capture_and_recognise(scan_id)
+            result = recognise(
+                camera=self._ports.camera,
+                vision=self._ports.vision,
+                dex=self._dex,
+                threshold=self._config.recognition.confidence_threshold,
+                on_captured=lambda: self._post(Captured(scan_id)),
+            )
+            if isinstance(result, Match):
+                entries = {
+                    lang: self._dex.entry(result.dex_number, result.form, lang) for lang in Language
+                }
+                self._post(Recognised(scan_id, entries, result.uncertain))
+            else:
+                self._post(Recognised(scan_id, None))
         except ScanFailure as failure:
             log.warning("scan %d failed: %s", scan_id, failure)
             self._post(ScanFailed(scan_id, failure.cause))
         except Exception:
             log.exception("scan %d crashed", scan_id)
             self._post(ScanFailed(scan_id, Cause.UNKNOWN))
-        else:
-            self._post(recognised)
-
-    def _capture_and_recognise(self, scan_id: int) -> Recognised:
-        """The Entry in every Language (None for a No match), and whether the Match is uncertain."""
-        try:
-            frame = self._ports.camera.capture()
-        except Exception as e:
-            raise ScanFailure(Cause.CAMERA, f"{type(e).__name__}: {e}") from e
-        self._post(Captured(scan_id))
-        result = recognise(frame, vision=self._ports.vision, dex=self._dex)
-        if not isinstance(result, Match):
-            return Recognised(scan_id, None)
-        entries = {lang: self._dex.entry(result.dex_number, result.form, lang) for lang in Language}
-        uncertain = result.confidence < self._config.recognition.confidence_threshold
-        return Recognised(scan_id, entries, uncertain)
 
     def _tick_forever(self) -> None:
         clock = self._ports.clock
