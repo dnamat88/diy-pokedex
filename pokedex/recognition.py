@@ -1,25 +1,31 @@
-"""Recognition: which Species (and Form) is the Subject in a Frame?
+"""Recognition: take a Frame, and say which Species (and Form) its Subject is.
 
-``recognise(frame) -> Match | NoMatch`` sends the Frame and a prompt asking
-for structured JSON (English Species name, Form label, Confidence) through the
+``recognise(*, camera, vision, dex, threshold, on_captured) -> Match | NoMatch``
+does the Capture, then the Recognition. Once the camera has given the Frame it
+calls ``on_captured()``, once (the app posts ``Captured`` from it, so the screen
+can move on to "Looking…"). It then sends the Frame and a prompt asking for
+structured JSON (English Species name, Form label, Confidence) through the
 Vision port, validates the reply and resolves the Species by name in the Dex.
 A regional prefix on the Species name is stripped and becomes the Form
 ("Alolan Vulpix" → Species Vulpix, Form alolan). The model's Dex number, if
 it sends one, is never trusted: the Dex number always comes from the Dex. A
-Species name the Dex cannot resolve is a No match.
+Species name the Dex cannot resolve is a No match. A Match whose Confidence is
+below ``threshold`` is an Uncertain match (``Match.uncertain``): still a Match.
 
-A reply that cannot be understood raises ``ScanFailure(UNKNOWN)``; an error
-from the Vision port raises ``ScanFailure`` with the cause it points to
-(network, quota, key or unknown).
+Every failure raises ``ScanFailure`` with its cause: a Capture that fails is
+``CAMERA`` (and ``on_captured`` is not called); a reply that cannot be
+understood is ``UNKNOWN``; an error from the Vision port is the cause it points
+to (network, quota, key or unknown).
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from pokedex.dex import Dex
-from pokedex.ports import Vision, VisionError
+from pokedex.ports import Camera, Vision, VisionError
 
 PROMPT = """\
 Look at the most prominent subject in this picture. It may be a toy, a trading \
@@ -51,6 +57,7 @@ class Match:
     dex_number: int  # from the Dex, never from the model
     form: str | None  # a Form label, or None for the Default Form
     confidence: float
+    uncertain: bool  # Confidence below the threshold: an Uncertain match
 
 
 @dataclass(frozen=True)
@@ -74,7 +81,16 @@ class ScanFailure(Exception):
         self.cause = cause
 
 
-def recognise(frame: bytes, *, vision: Vision, dex: Dex) -> Match | NoMatch:
+def recognise(
+    *,
+    camera: Camera,
+    vision: Vision,
+    dex: Dex,
+    threshold: float,
+    on_captured: Callable[[], None],
+) -> Match | NoMatch:
+    frame = _capture(camera)
+    on_captured()
     reply = _parse(_ask(vision, frame))
     species = reply.get("species")
     form = reply.get("form")
@@ -96,7 +112,12 @@ def recognise(frame: bytes, *, vision: Vision, dex: Dex) -> Match | NoMatch:
         dex_number = dex.find(species)
     if dex_number is None:
         return NoMatch()
-    return Match(dex_number=dex_number, form=form, confidence=float(confidence))
+    return Match(
+        dex_number=dex_number,
+        form=form,
+        confidence=float(confidence),
+        uncertain=confidence < threshold,
+    )
 
 
 def strip_prefix(species: str, form: str | None) -> tuple[str, str | None]:
@@ -111,6 +132,14 @@ def strip_prefix(species: str, form: str | None) -> tuple[str, str | None]:
     if not rest.strip() or (prefix not in REGIONAL_PREFIXES and prefix != form):
         return species, form
     return rest.strip(), form or prefix
+
+
+def _capture(camera: Camera) -> bytes:
+    """The Frame, or a ``ScanFailure(CAMERA)``: whatever the camera raises means no Frame."""
+    try:
+        return camera.capture()
+    except Exception as e:
+        raise ScanFailure(Cause.CAMERA, f"{type(e).__name__}: {e}") from e
 
 
 def _ask(vision: Vision, frame: bytes) -> str:

@@ -26,7 +26,7 @@ from pokedex.prefetch import (
 )
 from pokedex.recognition import Match, recognise
 from pokedex.screens import ARTWORK
-from tests.fakes import WAIT_S, FakePokeAPI, FakePorts, FakeVision, sentences
+from tests.fakes import WAIT_S, FakeCamera, FakePokeAPI, FakePorts, FakeVision, sentences
 from tests.harness import boot_to_idle, press, running
 from tests.pokeapi_fixtures import (
     MOSSLING,
@@ -196,8 +196,14 @@ def test_recognition_finds_a_form_written_with_a_hyphen(data_dir: Path) -> None:
     run(fake_pokeapi(), data_dir)
     vision = FakeVision()
     vision.replies.append('{"species": "Mossling", "form": "Mega-X", "confidence": 0.9}')
-    result = recognise(b"frame", vision=vision, dex=Dex(data_dir))
-    assert result == Match(dex_number=MOSSLING, form="mega x", confidence=0.9)
+    result = recognise(
+        camera=FakeCamera(),
+        vision=vision,
+        dex=Dex(data_dir),
+        threshold=0.6,
+        on_captured=lambda: None,
+    )
+    assert result == Match(dex_number=MOSSLING, form="mega x", confidence=0.9, uncertain=False)
 
 
 # Description choice

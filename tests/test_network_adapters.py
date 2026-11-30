@@ -24,8 +24,9 @@ from pokedex.adapters.pokeapi import HttpPokeAPI
 from pokedex.adapters.vision import HttpVision, vision_from_config
 from pokedex.config import RecognitionConfig, VisionPreset
 from pokedex.dex import Dex
-from pokedex.recognition import Cause, ScanFailure, recognise
+from pokedex.recognition import Cause, Match, NoMatch, ScanFailure, recognise
 from tests.conftest import ROOT
+from tests.fakes import FakeCamera
 
 # Invented secrets, plainly fake and unmistakable if they leak.
 KEY = "INVENTED-KEY-FOR-TESTS"
@@ -185,15 +186,24 @@ def test_a_thinking_switch_that_is_not_true_or_false_is_rejected() -> None:
 # --- Vision: errors reach Recognition as the right Scan failure cause ----------
 
 
+def recognise_frame(v: HttpVision, dex: Dex) -> Match | NoMatch:
+    """Recognise ``FRAME``, as a fake camera Captures it, through the real Vision adapter."""
+    camera = FakeCamera()
+    camera.frame = FRAME
+    return recognise(camera=camera, vision=v, dex=dex, threshold=0.6, on_captured=lambda: None)
+
+
 def scan_failure(v: HttpVision, dex: Dex) -> ScanFailure:
     with pytest.raises(ScanFailure) as raised:
-        recognise(FRAME, vision=v, dex=dex)
+        recognise_frame(v, dex)
     return raised.value
 
 
 def test_a_reply_goes_through_recognition(server: Server, dex: Dex) -> None:
     server.reply(REPLY)
-    assert recognise(FRAME, vision=vision(server, "free"), dex=dex).dex_number == 42
+    result = recognise_frame(vision(server, "free"), dex)
+    assert isinstance(result, Match)
+    assert result.dex_number == 42
 
 
 @pytest.mark.parametrize(
@@ -273,7 +283,7 @@ def test_the_key_and_account_id_never_reach_the_logs_or_errors(
     v = vision(server, "free")
 
     server.reply(REPLY)  # a success
-    recognise(FRAME, vision=v, dex=dex)
+    recognise_frame(v, dex)
     for answer in (Answer(status=401), Answer(status=500), Answer(body=b"not json")):
         server.answer = answer  # error bodies echo the key and the URL with the Account ID
         errors.append(scan_failure(v, dex))
