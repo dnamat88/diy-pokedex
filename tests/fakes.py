@@ -48,6 +48,7 @@ class FakeCamera:
     """Starting blocks until the test calls ``report_ready()``, like a camera warming up.
 
     Close ``capturing`` to keep a Capture in progress. Set ``broken`` to make Captures raise it.
+    A Capture returns ``frame``: a small code-generated JPEG unless the test sets another.
 
     A Preview picture is only taken when the test gives one: ``preview()`` blocks until
     ``give_preview()`` hands it a picture (returned) or an exception (raised).
@@ -59,6 +60,9 @@ class FakeCamera:
         self.capturing = Gate()
         self.captures = 0
         self.broken: Exception | None = None
+        buffer = io.BytesIO()
+        Image.new("RGB", (64, 48), "#4a7bd0").save(buffer, format="JPEG")
+        self.frame = buffer.getvalue()
         self.previews = 0  # how many times the app asked for a Preview picture
         self._pictures: queue.Queue[Image.Image | Exception] = queue.Queue()
         self._asked = threading.Condition()
@@ -75,9 +79,7 @@ class FakeCamera:
         self.capturing.pass_through()
         if self.broken is not None:
             raise self.broken
-        buffer = io.BytesIO()
-        Image.new("RGB", (64, 48), "#4a7bd0").save(buffer, format="JPEG")
-        return buffer.getvalue()
+        return self.frame
 
     def preview(self) -> Image.Image:
         with self._asked:
