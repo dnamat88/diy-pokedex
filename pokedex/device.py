@@ -36,7 +36,7 @@ Overlay, so after a No match the child sees at once what to aim at, and a Press
 there tries again; never while a Scan, a Card, its Reading or a Scan failure is
 on screen. Each
 ``Render`` says so; the Preview pictures themselves never pass through Device
-(see ``app.py``).
+(see ``core.py``).
 
 Shutdown is one way: once it has started, Device ignores every other event.
 

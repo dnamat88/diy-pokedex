@@ -1,5 +1,10 @@
 """The Preview: what the camera sees, live under Idle and No match (#68).
 
+When a picture is asked for and which ones are drawn is Core's to decide, so
+those rules are checked on Core: items in, Commands out, no threads. The app is
+run only to check what needs its threads: the pace end to end, and a camera
+that fails.
+
 Pictures are code-generated gradients, never real photos.
 """
 
@@ -9,8 +14,10 @@ from dataclasses import replace
 import pytest
 from PIL import Image
 
+from pokedex import screens
 from pokedex.config import CameraConfig, Config
-from pokedex.device import Recognised, Render, ScanFailed, State, Tick, step
+from pokedex.core import AskPreview, Draw, PreviewPicture
+from pokedex.device import Captured, Recognised, Render, ScanFailed, State, Tick, VoiceReady, step
 from pokedex.dex import Dex
 from pokedex.gestures import HoldProgress, Press
 from pokedex.language import Language
@@ -27,22 +34,13 @@ from pokedex.screens import (
 from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING
 from tests.fakes import FakePorts
-from tests.harness import (
-    IDLE,
-    IDLE_VOICE_LOADING,
-    STARTING_UP,
-    TIMING,
-    boot_to_idle,
-    press,
-    running,
-)
+from tests.harness import TIMING, boot_to_idle, press, running
+from tests.test_core import draws, idle, scan
+from tests.test_scan import CARD
 
 MOSSLING_REPLY = json.dumps(
     {"species": "Mossling", "form": None, "confidence": 0.93, "dex_number": MOSSLING}
 )
-# After Starting up and Idle (see harness): "Hold still…", "Looking…", the Card while its
-# Reading plays, the Card once it is over.
-HOLD_STILL, CARD = IDLE + 1, IDLE + 4
 
 
 def picture() -> Image.Image:
@@ -53,85 +51,140 @@ def picture() -> Image.Image:
     return Image.merge("RGB", (across, down, Image.new("L", size, 230)))
 
 
+def drawn(config: Config, draw: Draw) -> Image.Image:
+    """``draw`` as the app shows it."""
+    render = draw.render
+    return screens.render(
+        render.screen,
+        render.language,
+        render.overlay,
+        render.voice_loading,
+        preview=draw.picture,
+        panel=config.display.size,
+    )
+
+
+def booted(config: Config, language: Language) -> Config:
+    return replace(config, language=replace(config.language, boot=language))
+
+
+# ---- Core: which pictures are drawn, and when one is asked for ----
+
+
 @pytest.mark.parametrize("language", list(Language))
 def test_idle_shows_what_the_camera_sees_under_the_reticle(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden, language: Language
+    config: Config, golden: Golden, language: Language
 ) -> None:
-    with running(config, fakes, dex, boot=language):
-        boot_to_idle(fakes)
+    config = booted(config, language)
+    core = idle(config)
+    assert core.handle(Tick(0.05)) == [AskPreview()]
 
-        fakes.clock.advance(config.timing.tick_s)  # a Tick asks for a picture
-        fakes.camera.wait_for_previews(1)
-        fakes.camera.give_preview(picture())
+    [draw] = core.handle(PreviewPicture(picture(), at=0.06))
 
-        # The picture, with the reticle, "Point at a Pokémon", the bar and the footer
-        # still readable over it.
-        golden(fakes.display.wait_for(IDLE + 2)[IDLE + 1], f"idle_preview-{language}")
-
-
-def test_a_redraw_under_the_preview_keeps_the_last_picture(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
-) -> None:
-    with running(config, fakes, dex):
-        fakes.display.wait_for(STARTING_UP + 1)
-        fakes.camera.report_ready()
-        fakes.display.wait_for(IDLE_VOICE_LOADING + 1)  # Idle, "…" in the chip
-
-        fakes.clock.advance(config.timing.tick_s)
-        fakes.camera.wait_for_previews(1)
-        fakes.camera.give_preview(picture())
-        fakes.display.wait_for(IDLE_VOICE_LOADING + 2)
-
-        # The Voice is ready: Idle is drawn again without "…", over the same picture,
-        # not over the plain background until the next one.
-        fakes.synth.loading.open()
-        redrawn = IDLE_VOICE_LOADING + 2
-        golden(fakes.display.wait_for(redrawn + 1)[redrawn], "idle_preview-en")
+    # The picture, with the reticle, "Point at a Pokémon", the bar and the footer
+    # still readable over it.
+    golden(drawn(config, draw), f"idle_preview-{language}")
 
 
-NOTHING_REPLY = json.dumps({"species": None, "form": None, "confidence": 0.2})
+def test_a_redraw_under_the_preview_keeps_the_last_picture(config: Config, golden: Golden) -> None:
+    core = idle(config, voice_ready=False)  # Idle, "…" in the chip
+    core.handle(Tick(0.05))
+    given = picture()
+    core.handle(PreviewPicture(given, at=0.06))
+
+    # The Voice is ready: Idle is drawn again without "…", over the same picture,
+    # not over the plain background until the next one.
+    [draw] = core.handle(VoiceReady(Language.EN))
+    assert draw.picture is given
+    golden(drawn(config, draw), "idle_preview-en")
 
 
 @pytest.mark.parametrize("language", list(Language))
 def test_no_match_shows_over_what_the_camera_sees(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden, language: Language
+    config: Config, golden: Golden, language: Language
 ) -> None:
-    fakes.vision.replies.append(NOTHING_REPLY)
-    no_match = IDLE + 3  # after "Hold still…" and "Looking…"
-    with running(config, fakes, dex, boot=language):
-        boot_to_idle(fakes)
-        press(fakes)
-        fakes.display.wait_for(no_match + 1)
+    config = booted(config, language)
+    core = idle(config)
+    core.handle(Recognised(scan(core, at=0.0), None))
 
-        fakes.clock.advance(config.timing.tick_s)  # the child can aim again at once
-        fakes.camera.wait_for_previews(1)
-        fakes.camera.give_preview(picture())
+    assert core.handle(Tick(0.05)) == [AskPreview()]  # the child can aim again at once
+    [draw] = core.handle(PreviewPicture(picture(), at=0.06))
 
-        # The picture, an amber reticle and "No Pokémon found" on a dark band,
-        # with "Press to try again" in the footer.
-        golden(fakes.display.wait_for(no_match + 2)[no_match + 1], f"no_match_preview-{language}")
+    # The picture, an amber reticle and "No Pokémon found" on a dark band,
+    # with "Press to try again" in the footer.
+    golden(drawn(config, draw), f"no_match_preview-{language}")
 
 
 def test_a_picture_asked_for_before_a_scan_is_not_drawn_under_its_no_match(
-    config: Config, fakes: FakePorts, dex: Dex
+    config: Config,
 ) -> None:
-    fakes.vision.replies.append(NOTHING_REPLY)
-    no_match = IDLE + 3
-    with running(config, fakes, dex):
-        boot_to_idle(fakes)
-        fakes.clock.advance(config.timing.tick_s)
-        fakes.camera.wait_for_previews(1)  # a slow camera: still on its way
+    core = idle(config)
+    assert core.handle(Tick(0.05)) == [AskPreview()]  # a slow camera: still on its way
+    core.handle(Recognised(scan(core, at=0.1), None))
 
-        press(fakes)
-        fakes.display.wait_for(no_match + 1)
-        fakes.camera.give_preview(picture())  # taken before the Scan: stale
+    # Taken before the Scan: stale, so dropped. The next is asked for once a period
+    # has passed since the last ask.
+    assert core.handle(PreviewPicture(picture(), at=0.12)) == []
+    assert core.handle(Tick(0.2)) == [AskPreview()]
 
-        # Once it is handled, a Tick past the period asks for a new one; the stale one
-        # was dropped.
-        for _ in range(3):
-            fakes.clock.advance(config.timing.tick_s)
-        fakes.camera.wait_for_previews(2)
-    assert len(fakes.display.shown) == no_match + 1
+
+def test_pictures_are_asked_for_no_faster_than_preview_fps(config: Config) -> None:
+    core = idle(replace(config, camera=CameraConfig(preview_fps=4)))  # a period of 0.25 s
+    assert core.handle(Tick(1.0)) == [AskPreview()]
+    # Right after a picture, only if a period has passed: not yet.
+    assert AskPreview() not in core.handle(PreviewPicture(picture(), at=1.1))
+    assert core.handle(Tick(1.125)) == []
+    assert core.handle(Tick(1.25)) == [AskPreview()]
+
+
+def test_one_picture_at_most_is_on_its_way_and_the_next_is_asked_for_as_it_arrives(
+    config: Config,
+) -> None:
+    core = idle(config)
+    assert core.handle(Tick(1.0)) == [AskPreview()]
+    assert core.handle(Tick(2.0)) == []  # a slow camera: the first is still on its way
+
+    # It arrives: drawn, and the next is asked for at once, without waiting for a Tick.
+    [draw, ask] = core.handle(PreviewPicture(picture(), at=2.01))
+    assert draw.render.screen == Idle()
+    assert ask == AskPreview()
+
+
+def test_a_picture_that_arrives_once_a_scan_started_is_not_drawn(config: Config, dex: Dex) -> None:
+    core = idle(config)
+    core.handle(Tick(0.05))
+    scan_id = scan(core, at=0.1)  # "Hold still…" is on screen
+
+    assert core.handle(PreviewPicture(picture(), at=0.11)) == []  # too late
+
+    entries = {lang: dex.entry(MOSSLING, None, lang) for lang in Language}
+    core.handle(Captured(scan_id))
+    [card] = draws(core.handle(Recognised(scan_id, entries)))
+    assert not card.preview
+    # The Card stays a minute: the Preview is not asked for under it.
+    for second in range(1, 61):
+        assert AskPreview() not in core.handle(Tick(float(second)))
+
+
+def test_a_screen_without_the_preview_forgets_the_last_picture(config: Config) -> None:
+    core = idle(config)
+    core.handle(Tick(0.05))
+    core.handle(PreviewPicture(picture(), at=0.06))
+    core.handle(ScanFailed(scan(core, at=0.1), Cause.CAMERA))
+
+    # Back to Idle: drawn plain until a new picture comes, not over one from before.
+    [draw, _] = core.handle(Tick(10.1))
+    assert draw == Draw(Render(Idle(), Language.EN, preview=True), None)
+
+
+def test_preview_fps_0_turns_the_preview_off(config: Config) -> None:
+    core = idle(replace(config, camera=CameraConfig(preview_fps=0)))
+    assert not core.preview_on
+    for tick in range(1, 21):
+        assert core.handle(Tick(tick * 0.05)) == []
+
+
+# ---- the app: the pace end to end, and a failing camera ----
 
 
 def test_pictures_come_no_faster_than_preview_fps(
@@ -157,41 +210,6 @@ def test_pictures_come_no_faster_than_preview_fps(
             fakes.clock.advance(config.timing.tick_s)  # half a period: too early
         # Not on every Tick nor right after every picture: with the Clock still, no more.
         fakes.camera.watch_previews_stay_at(periods)
-
-
-def test_a_picture_that_arrives_once_a_scan_started_is_not_drawn(
-    config: Config, fakes: FakePorts, dex: Dex, golden: Golden
-) -> None:
-    fakes.vision.replies.append(MOSSLING_REPLY)
-    fakes.camera.capturing.close()
-    with running(config, fakes, dex):
-        boot_to_idle(fakes)
-        fakes.clock.advance(config.timing.tick_s)
-        fakes.camera.wait_for_previews(1)
-
-        press(fakes)
-        fakes.display.wait_for(HOLD_STILL + 1)
-        fakes.camera.give_preview(picture())  # too late: "Hold still…" is on screen
-        fakes.camera.capturing.open()
-        fakes.display.wait_for(CARD + 1)
-
-        # The Card stays a minute: the Preview is not asked for under it.
-        for _ in range(60):
-            fakes.clock.advance(1.0)
-        shown = list(fakes.display.shown)
-    assert len(shown) == CARD + 1
-    golden(shown[CARD], "card-en")
-    assert fakes.camera.previews == 1
-
-
-def test_preview_fps_0_turns_the_preview_off(config: Config, fakes: FakePorts, dex: Dex) -> None:
-    config = replace(config, camera=CameraConfig(preview_fps=0))
-    with running(config, fakes, dex):
-        boot_to_idle(fakes)
-        for _ in range(20):
-            fakes.clock.advance(config.timing.tick_s)
-    assert fakes.camera.previews == 0
-    assert len(fakes.display.shown) == IDLE + 1
 
 
 def test_a_camera_that_fails_a_preview_leaves_idle_plain_and_scans_still_work(
