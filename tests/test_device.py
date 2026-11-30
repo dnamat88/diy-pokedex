@@ -30,6 +30,7 @@ from pokedex.screens import (
     ScreenState,
 )
 from tests.dex_fixtures import MOSSLING, seed_dex
+from tests.harness import TIMING
 
 
 @pytest.fixture
@@ -44,10 +45,7 @@ def on(screen: ScreenState) -> State:
         screen,
         Language.EN,
         now=1000.0,
-        message_timeout_s=10.0,
-        no_match_s=3.0,
-        toast_s=1.5,
-        turning_off_s=1.0,
+        timing=TIMING,
         scan_id=2,
     )
 

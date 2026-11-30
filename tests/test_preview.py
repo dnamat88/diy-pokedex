@@ -27,7 +27,15 @@ from pokedex.screens import (
 from tests.conftest import Golden
 from tests.dex_fixtures import MOSSLING
 from tests.fakes import FakePorts
-from tests.harness import IDLE, IDLE_VOICE_LOADING, STARTING_UP, boot_to_idle, press, running
+from tests.harness import (
+    IDLE,
+    IDLE_VOICE_LOADING,
+    STARTING_UP,
+    TIMING,
+    boot_to_idle,
+    press,
+    running,
+)
 
 MOSSLING_REPLY = json.dumps(
     {"species": "Mossling", "form": None, "confidence": 0.93, "dex_number": MOSSLING}
@@ -211,10 +219,7 @@ def on(screen: object, **changes: object) -> State:
         Idle(),
         Language.EN,
         now=1000.0,
-        message_timeout_s=10.0,
-        no_match_s=3.0,
-        toast_s=1.5,
-        turning_off_s=1.0,
+        timing=TIMING,
         scan_id=1,
     )
     return replace(state, screen=screen, **changes)
