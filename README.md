@@ -37,6 +37,8 @@
 
 <sub>The reference build: a plastic box, cut by hand. Any box works if the Pi and its wires fit inside. The camera looks out of the end under the screen.</sub>
 
+It started with a question from my seven-year-old: *"Dad, can we build a Pokédex?"* An old Raspberry Pi from a drawer, an electrician's junction box drilled by hand and painted red, and one summer later he and his sister walk around the house scanning plush toys and cards. The device is nice, but the best part was building it together, and hearing at the end: *"Dad, you're my hero."*
+
 *Pokémon and Pokémon character names are trademarks of Nintendo. This project is not affiliated with or endorsed by Nintendo, Creatures Inc., GAME FREAK Inc. or The Pokémon Company. Full text in [Credits & Legal](#credits--legal).*
 
 ## How it works
