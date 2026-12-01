@@ -7,7 +7,7 @@ can move on to "Looking…"). It then sends the Frame and a prompt asking for
 structured JSON (English Species name, Form label, Confidence) through the
 Vision port, validates the reply and resolves the Species by name in the Dex.
 A regional prefix on the Species name is stripped and becomes the Form
-("Alolan Vulpix" → Species Vulpix, Form alolan). The model's Dex number, if
+("Alolan Mossling" → Species Mossling, Form alolan). The model's Dex number, if
 it sends one, is never trusted: the Dex number always comes from the Dex. A
 Species name the Dex cannot resolve is a No match. A Match whose Confidence is
 below ``threshold`` is an Uncertain match (``Match.uncertain``): still a Match.
@@ -119,10 +119,10 @@ def recognise(
 
 
 def strip_prefix(species: str, form: str | None) -> tuple[str, str | None]:
-    """Split a Form prefix off a Species name: ``("Alolan Vulpix", None) -> ("Vulpix", "alolan")``.
+    """Split a Form prefix off a Species: ``("Alolan Mossling", None) -> ("Mossling", "alolan")``.
 
     The prefix is a regional one, or the Form label the model gave
-    (``("Alolan Vulpix", "alolan")`` strips it too). A Form label the model gave
+    (``("Alolan Mossling", "alolan")`` strips it too). A Form label the model gave
     wins over the prefix. A name with no such prefix comes back unchanged.
     """
     first, _, rest = species.strip().partition(" ")

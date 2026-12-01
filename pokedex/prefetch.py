@@ -146,7 +146,7 @@ def prefetch(
 def form_label(species_name: str, variety_name: str) -> str | None:
     """The Form label the Dex stores for a PokeAPI variety; None if it is only cosmetic.
 
-    ``("vulpix", "vulpix-alola")`` gives ``"alolan"``, the word Recognition uses;
+    ``("mossling", "mossling-alola")`` gives ``"alolan"``, the word Recognition uses;
     hyphens become spaces (``"mega-x"`` gives ``"mega x"``).
     """
     suffix = variety_name.removeprefix(f"{species_name}-")
