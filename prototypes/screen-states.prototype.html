@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen States Prototype</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --ink:#1d2330; --muted:#667085; --line:#e3e6eb; --accent:#0f766e; --accent-soft:#e6f4f2; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+  main { max-width:1180px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  .banner { background:#fff7ed; border:1px solid #fed7aa; color:var(--warn); padding:8px 12px; border-radius:8px; font-size:13px; margin:12px 0 20px; }
+  .intro { color:var(--muted); max-width:820px; margin:0; }
+  .grid { display:grid; grid-template-columns: 520px 1fr; gap:20px; align-items:start; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:20px; }
+  button { font:inherit; font-size:14px; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+  .label { font-size:12px; color:var(--muted); min-width:110px; }
+  select { font:inherit; font-size:14px; padding:4px 6px; border-radius:6px; border:1px solid var(--line); }
+
+  /* Device */
+  .device { display:flex; gap:24px; align-items:center; }
+  .screen-wrap { padding:14px; background:#2a2f38; border-radius:18px; }
+  .screen { width:240px; height:240px; transform:scale(1.5); transform-origin:top left; margin-right:120px; margin-bottom:120px;
+            background:#0d1117; color:#e6edf3; font-family: ui-monospace, Menlo, monospace; position:relative; overflow:hidden; font-size:12px; }
+  .bigbtn { width:96px; height:96px; border-radius:50%; background:#e5e7eb; border:6px solid #9ca3af; font-weight:600; color:#374151; user-select:none; touch-action:none; }
+  .bigbtn.down { background:#cbd5e1; transform:translateY(2px); }
+  .btn-meter { width:120px; font-size:12px; color:var(--muted); }
+  .meter { height:8px; border-radius:4px; background:var(--line); position:relative; margin:6px 0; overflow:hidden; }
+  .meter > div { height:100%; background:var(--accent); }
+  .meter .mark { position:absolute; top:0; bottom:0; width:2px; background:#111; }
+
+  /* Screen content */
+  .s-top { position:absolute; top:0; left:0; right:0; height:20px; display:flex; justify-content:space-between; align-items:center; padding:0 6px; font-size:10px; color:#8b949e; border-bottom:1px solid #21262d; }
+  .chip { border:1px solid #30363d; border-radius:3px; padding:0 4px; color:#c9d1d9; }
+  .chip.busy { color:#f0b429; border-color:#f0b429; }
+  .s-body { position:absolute; top:20px; left:0; right:0; bottom:22px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:6px; gap:6px; }
+  .s-foot { position:absolute; bottom:0; left:0; right:0; height:22px; display:flex; align-items:center; justify-content:center; font-size:10px; color:#8b949e; border-top:1px solid #21262d; gap:6px; }
+  .art { width:96px; height:96px; border:1px dashed #30363d; border-radius:6px; display:flex; align-items:center; justify-content:center; font-size:9px; color:#6e7681; }
+  .name { font-size:16px; font-weight:700; color:#fff; }
+  .types span { font-size:10px; padding:1px 6px; border-radius:8px; margin:0 2px; background:#30363d; }
+  .big { font-size:15px; font-weight:700; }
+  .dim { color:#8b949e; font-size:11px; }
+  .reticle { width:70px; height:70px; border:2px solid #2ea043; border-radius:50%; position:relative; }
+  .reticle::after { content:''; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px; background:#2ea043; border-radius:50%; }
+  .toast { position:absolute; left:20px; right:20px; top:84px; background:#f0f6fc; color:#0d1117; text-align:center; padding:10px 6px; border-radius:6px; font-weight:700; font-size:15px; box-shadow:0 4px 16px #000a; }
+  .holdbar { position:absolute; left:0; right:0; bottom:0; top:0; background:#0d1117ee; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:12px; text-align:center; }
+  .holdbar .bar { width:180px; height:8px; background:#30363d; border-radius:4px; overflow:hidden; }
+  .holdbar .bar div { height:100%; background:#f85149; }
+  .err { color:#f85149; font-size:28px; }
+
+  /* State panel */
+  table.state { border-collapse:collapse; width:100%; font-size:14px; }
+  table.state td { padding:4px 8px; border-bottom:1px solid var(--line); }
+  table.state td:first-child { color:var(--muted); width:42%; }
+  tr.changed td { background:var(--accent-soft); }
+  .last { margin-top:10px; padding:8px 10px; background:var(--accent-soft); border-radius:8px; font-size:14px; }
+
+  /* Walkthroughs */
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .tabs button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .steps { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+  .steps button { text-align:left; }
+  .steps button.done { opacity:.45; text-decoration:line-through; }
+  .steps button.next { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }
+  .q { font-size:13px; color:var(--warn); margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Screen states &amp; button Gestures</h1>
+  <div class="banner">PROTOTYPE, throwaway. Not production code. Lives only on the <code>prototype/screen-states</code> branch. Artwork and Descriptions are invented placeholders.</div>
+  <p class="intro"><b>Question:</b> what does the 240×240 screen show in each state (idle, Scan, Card, Reading, Language change, Shutdown, No match, Scan failure), and which Gesture of the single button moves between them? Press the device button (short = <b>Press</b>, ≥ 1 s = <b>Hold</b>, ≥ 4 s = <b>Long hold</b>), or try the walkthroughs. Grey dropdowns under “Open choices” are decisions not made yet: flip them and feel the difference.</p>
+
+  <div class="grid" style="margin-top:20px">
+    <div>
+      <div class="panel">
+        <h2>Device</h2>
+        <div class="device">
+          <div class="screen-wrap"><div class="screen" id="screen"></div></div>
+          <div>
+            <button class="bigbtn" id="bigbtn">BUTTON</button>
+            <div class="btn-meter">
+              <div class="meter" id="meter"><div style="width:0"></div><span class="mark" style="left:25%"></span></div>
+              <div id="meterText">not pressed</div>
+            </div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <span class="label">Shortcut Gestures</span>
+          <button onclick="gesture('press')">Press</button>
+          <button onclick="gesture('hold')">Hold</button>
+          <button onclick="gesture('longhold')">Long hold</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>The world (fakes)</h2>
+        <div class="row">
+          <span class="label">Next Recognition</span>
+          <select id="outcome"></select>
+        </div>
+        <div class="row">
+          <span class="label">Auto-advance</span>
+          <label><input type="checkbox" id="auto" checked> let time pass by itself (camera, Gemini, Voice timings from the Pi 3B+ measurements)</label>
+        </div>
+        <div class="row" id="worldBtns"></div>
+        <div class="row"><button onclick="reset(true)">Reset (switch device on)</button></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h2>Current state</h2>
+        <table class="state" id="stateTable"></table>
+        <div class="last" id="last"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Open choices</h2>
+        <div class="row"><span class="label">Press during a Reading</span>
+          <select data-policy="pressWhileReading">
+            <option value="interrupt">stops it and starts a new Scan</option>
+            <option value="stop">only stops the Reading</option>
+            <option value="ignore">is ignored</option>
+          </select></div>
+        <div class="row"><span class="label">Hold with a Card on screen</span>
+          <select data-policy="holdWithCard">
+            <option value="reread">Card switches, Reading restarts in new Language</option>
+            <option value="silent">Card switches, no Reading</option>
+          </select></div>
+        <div class="row"><span class="label">Card stays after Reading</span>
+          <select data-policy="cardTimeoutS">
+            <option value="60">60 s, then idle</option>
+            <option value="30">30 s, then idle</option>
+            <option value="0">until next Press</option>
+          </select></div>
+        <div class="row"><span class="label">Low Confidence (&lt; 60%)</span>
+          <select data-policy="lowConfidence">
+            <option value="nomatch">counts as No match</option>
+            <option value="guess">shows Card marked “?”</option>
+          </select></div>
+      </div>
+
+      <div class="panel">
+        <h2>Guided walkthroughs</h2>
+        <div class="tabs" id="tabs"></div>
+        <div id="scenario"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ============================================================
+     The portable part: a pure state model. No DOM in here.
+     ============================================================ -->
+<script>
+const ScreenModel = (() => {
+  const LANGUAGES = ['en', 'fr', 'it'];
+  const HOLD_MS = 1000;        // shorter release = Press
+  const LONG_HOLD_MS = 4000;   // reaching this while still down = Long hold (Shutdown)
+  const MESSAGE_TIMEOUT_S = 10; // No match / Scan failure screens return to idle
+  const MIN_CONFIDENCE = 0.6;
+
+  // Defaults = the maintainer's verdict on the ticket "Screen states and button gestures".
+  const DEFAULT_POLICY = { pressWhileReading: 'interrupt', holdWithCard: 'reread', cardTimeoutS: 0, lowConfidence: 'guess' };
+
+  function initial(policy = {}, overrides = {}) {
+    return {
+      screen: 'booting',           // booting | idle | scanning | card | noMatch | scanFailure | shuttingDown | off
+      scanStep: null,              // capture | recognition
+      activeLanguage: 'en',
+      voice: 'loading',            // Voice for the Active Language: loading | ready
+      reading: 'none',             // none | waitingForVoice | starting | speaking | done | stopped
+      card: null,                  // { entryId, guess, formFallback }
+      noMatchReason: null,         // nothing | lowConfidence
+      failure: null,               // network | quota | camera
+      buttonHeldMs: null,          // null when the button is up
+      toast: null,
+      idleForS: 0,
+      policy: { ...DEFAULT_POLICY, ...policy },
+      last: 'Device switched on: app is starting, Voice loading.',
+      ...overrides,
+    };
+  }
+
+  const nextLanguage = l => LANGUAGES[(LANGUAGES.indexOf(l) + 1) % LANGUAGES.length];
+  const readingActive = s => ['waitingForVoice', 'starting', 'speaking'].includes(s.reading);
+  const beginReading = s => (s.voice === 'ready' ? 'starting' : 'waitingForVoice');
+
+  function startScan(s, why) {
+    return { ...s, screen: 'scanning', scanStep: 'capture', card: null, reading: 'none', failure: null, noMatchReason: null, idleForS: 0, last: why };
+  }
+
+  function onPress(s) {
+    if (s.screen === 'booting') return { ...s, last: 'Press ignored: still starting up.' };
+    if (s.screen === 'scanning') return { ...s, last: 'Press ignored: a Scan is already running.' };
+    if (s.screen === 'card' && readingActive(s)) {
+      if (s.policy.pressWhileReading === 'ignore') return { ...s, last: 'Press ignored: Reading in progress.' };
+      if (s.policy.pressWhileReading === 'stop') return { ...s, reading: 'stopped', idleForS: 0, last: 'Press stopped the Reading. Card stays.' };
+      return startScan(s, 'Press stopped the Reading and started a new Scan.');
+    }
+    return startScan(s, 'Press started a Scan: Capture.');
+  }
+
+  function onHold(s) {
+    if (s.screen === 'booting') return { ...s, last: 'Hold ignored: still starting up.' };
+    const lang = nextLanguage(s.activeLanguage);
+    let next = { ...s, activeLanguage: lang, voice: 'loading', toast: lang, idleForS: 0,
+                 last: `Hold switched the Active Language to ${lang.toUpperCase()}. Its Voice is loading.` };
+    if (s.screen === 'card') {
+      if (s.policy.holdWithCard === 'reread') {
+        next.reading = 'waitingForVoice';
+        next.last += ' Card re-rendered; the Reading will restart once the Voice is ready.';
+      } else {
+        next.reading = readingActive(s) ? 'stopped' : s.reading;
+        next.last += ' Card re-rendered; no Reading.';
+      }
+    }
+    return next;
+  }
+
+  function onLongHold(s) {
+    return { ...s, screen: 'shuttingDown', reading: readingActive(s) ? 'stopped' : s.reading, toast: null,
+             last: 'Long hold reached: Shutdown started. Releasing now changes nothing.' };
+  }
+
+  function onRecognised(s, outcome) {
+    if (s.screen !== 'scanning' || s.scanStep !== 'recognition') return s;
+    const base = { ...s, scanStep: null, idleForS: 0 };
+    if (outcome.kind === 'failure') return { ...base, screen: 'scanFailure', failure: outcome.reason, last: `Scan failure: ${outcome.reason}. Nothing was looked at.` };
+    if (outcome.kind === 'nothing') return { ...base, screen: 'noMatch', noMatchReason: 'nothing', last: 'No match: no Species in the Frame.' };
+    const unsure = outcome.confidence < MIN_CONFIDENCE;
+    if (unsure && s.policy.lowConfidence === 'nomatch')
+      return { ...base, screen: 'noMatch', noMatchReason: 'lowConfidence', last: `Low Confidence (${Math.round(outcome.confidence * 100)}%) treated as No match.` };
+    const formFallback = !!outcome.unknownForm;
+    const card = { entryId: formFallback ? outcome.species : outcome.entryId, guess: unsure, formFallback };
+    return { ...base, screen: 'card', card, reading: beginReading(s),
+             last: `Match → Card. ${formFallback ? 'Form not in the Dex: showing the Default Form. ' : ''}${unsure ? 'Marked “?” (low Confidence). ' : ''}${s.voice === 'ready' ? 'Reading starting.' : 'Reading waits for the Voice.'}` };
+  }
+
+  function onSecondsPass(s, n) {
+    if (s.screen === 'card' && !readingActive(s)) {
+      const t = Number(s.policy.cardTimeoutS);
+      const idleForS = s.idleForS + n;
+      if (t > 0 && idleForS >= t) return { ...s, screen: 'idle', card: null, reading: 'none', idleForS: 0, last: `Card timed out after ${t} s → idle.` };
+      return { ...s, idleForS };
+    }
+    if (s.screen === 'noMatch' || s.screen === 'scanFailure') {
+      const idleForS = s.idleForS + n;
+      if (idleForS >= MESSAGE_TIMEOUT_S) return { ...s, screen: 'idle', failure: null, noMatchReason: null, idleForS: 0, last: `Message timed out after ${MESSAGE_TIMEOUT_S} s → idle.` };
+      return { ...s, idleForS };
+    }
+    return s;
+  }
+
+  function reduce(s, e) {
+    if (s.screen === 'off') return s;
+    switch (e.type) {
+      // ---- the button ----
+      case 'buttonDown':
+        if (s.screen === 'shuttingDown') return s;
+        return { ...s, buttonHeldMs: 0, last: 'Button down…' };
+      case 'buttonHeld': {
+        if (s.buttonHeldMs === null) return s;
+        const held = { ...s, buttonHeldMs: e.ms };
+        return e.ms >= LONG_HOLD_MS ? { ...onLongHold(held), buttonHeldMs: null } : held;
+      }
+      case 'buttonUp': {
+        if (s.buttonHeldMs === null) return s;
+        const ms = s.buttonHeldMs, up = { ...s, buttonHeldMs: null };
+        return ms < HOLD_MS ? onPress(up) : onHold(up);
+      }
+      // ---- the world ----
+      case 'appReady':   return s.screen === 'booting' ? { ...s, screen: 'idle', last: 'App ready → idle.' } : s;
+      case 'voiceLoaded':
+        if (s.voice === 'ready') return s;
+        return { ...s, voice: 'ready', reading: s.reading === 'waitingForVoice' ? 'starting' : s.reading,
+                 last: `Voice ${s.activeLanguage.toUpperCase()} loaded.${s.reading === 'waitingForVoice' ? ' Reading starting.' : ''}` };
+      case 'captured':   return s.screen === 'scanning' && s.scanStep === 'capture' ? { ...s, scanStep: 'recognition', last: 'Frame captured → Recognition (Gemini).' } : s;
+      case 'recognised': return onRecognised(s, e.outcome);
+      case 'readingStarted':  return s.reading === 'starting' ? { ...s, reading: 'speaking', last: 'First audio: Reading in progress.' } : s;
+      case 'readingFinished': return s.reading === 'speaking' ? { ...s, reading: 'done', idleForS: 0, last: 'Reading finished. Card stays.' } : s;
+      case 'toastExpired':    return { ...s, toast: null };
+      case 'secondsPass':     return onSecondsPass(s, e.n);
+      case 'poweredOff':      return s.screen === 'shuttingDown' ? { ...s, screen: 'off', last: 'Power off. Safe to unplug.' } : s;
+      case 'setPolicy':       return { ...s, policy: { ...s.policy, ...e.policy } };
+      default: return s;
+    }
+  }
+
+  return { initial, reduce, LANGUAGES, HOLD_MS, LONG_HOLD_MS, readingActive };
+})();
+</script>
+
+<!-- ============================================================
+     Throwaway page shell.
+     ============================================================ -->
+<script>
+const T = {
+  en: { point: 'Point at a Pokémon', press: 'Press to scan', starting: 'Starting…', capture: 'Hold still…', thinking: 'Looking…',
+        noMatch: 'No Pokémon found', unsure: 'Not sure what this is', tryAgain: 'Press to try again',
+        network: 'No Wi-Fi', quota: 'Daily limit reached', camera: 'Camera problem', netHint: 'Check the network', quotaHint: 'Try again tomorrow', camHint: 'Restart the device',
+        reading: 'Reading', loadingVoice: 'Loading voice…', starting2: '…', done: 'Press to scan again', stopped: 'Press to scan again',
+        releaseFor: 'Release for', keepHolding: 'Keep holding to turn off', shutting: 'Turning off…', off: '', lang: 'English', guess: '?', formNote: 'Form unknown' },
+  fr: { point: 'Vise un Pokémon', press: 'Appuie pour scanner', starting: 'Démarrage…', capture: 'Ne bouge pas…', thinking: 'Recherche…',
+        noMatch: 'Aucun Pokémon trouvé', unsure: 'Pas sûr de ce que c’est', tryAgain: 'Appuie pour réessayer',
+        network: 'Pas de Wi-Fi', quota: 'Limite du jour atteinte', camera: 'Problème de caméra', netHint: 'Vérifie le réseau', quotaHint: 'Réessaie demain', camHint: 'Redémarre l’appareil',
+        reading: 'Lecture', loadingVoice: 'Chargement de la voix…', starting2: '…', done: 'Appuie pour rescanner', stopped: 'Appuie pour rescanner',
+        releaseFor: 'Relâche pour', keepHolding: 'Maintiens pour éteindre', shutting: 'Extinction…', off: '', lang: 'Français', guess: '?', formNote: 'Forme inconnue' },
+  it: { point: 'Inquadra un Pokémon', press: 'Premi per scansionare', starting: 'Avvio…', capture: 'Fermo…', thinking: 'Cerco…',
+        noMatch: 'Nessun Pokémon trovato', unsure: 'Non sono sicuro', tryAgain: 'Premi per riprovare',
+        network: 'Niente Wi-Fi', quota: 'Limite giornaliero raggiunto', camera: 'Problema fotocamera', netHint: 'Controlla la rete', quotaHint: 'Riprova domani', camHint: 'Riavvia il dispositivo',
+        reading: 'Lettura', loadingVoice: 'Carico la voce…', starting2: '…', done: 'Premi per una nuova scansione', stopped: 'Premi per una nuova scansione',
+        releaseFor: 'Rilascia per', keepHolding: 'Tieni premuto per spegnere', shutting: 'Spegnimento…', off: '', lang: 'Italiano', guess: '?', formNote: 'Forma sconosciuta' },
+};
+// Invented placeholder Entries (real ones come from the Dex on device).
+const ENTRIES = {
+  sparklet:            { dex: 17, types: ['Spark'],          name: { en: 'Sparklet', fr: 'Étincelin', it: 'Scintillo' } },
+  mossling:            { dex: 42, types: ['Leaf', 'Stone'],  name: { en: 'Mossling', fr: 'Moussinet', it: 'Muschietto' } },
+  'mossling-frostian': { dex: 42, types: ['Frost', 'Stone'], name: { en: 'Frostian Mossling', fr: 'Moussinet de Givre', it: 'Muschietto Gelido' } },
+};
+const OUTCOMES = {
+  sparklet: { label: 'Match: Sparklet (sure, 94%)', outcome: { kind: 'match', entryId: 'sparklet', confidence: 0.94 } },
+  form:     { label: 'Match: Frostian Mossling (a Form, 88%)', outcome: { kind: 'match', entryId: 'mossling-frostian', confidence: 0.88 } },
+  unsure:   { label: 'Match: Sparklet, but unsure (45%)', outcome: { kind: 'match', entryId: 'sparklet', confidence: 0.45 } },
+  unkForm:  { label: 'Match: Mossling, Form not in the Dex', outcome: { kind: 'match', entryId: 'mossling-???', species: 'mossling', unknownForm: true, confidence: 0.8 } },
+  nothing:  { label: 'No match: nothing recognised', outcome: { kind: 'nothing' } },
+  network:  { label: 'Scan failure: no network', outcome: { kind: 'failure', reason: 'network' } },
+  quota:    { label: 'Scan failure: quota exhausted', outcome: { kind: 'failure', reason: 'quota' } },
+  camera:   { label: 'Scan failure: camera broken', outcome: { kind: 'failure', reason: 'camera' } },
+};
+const outcomeSel = document.getElementById('outcome');
+for (const [k, v] of Object.entries(OUTCOMES)) outcomeSel.add(new Option(v.label, k));
+
+let state, prev;
+function dispatch(e) { prev = state; state = ScreenModel.reduce(state, e); render(); }
+
+// ---------- rendering ----------
+function renderScreen(s) {
+  const t = T[s.activeLanguage];
+  const voiceBusy = s.voice === 'loading';
+  const top = `<div class="s-top"><span>${s.card ? '#' + String(ENTRIES[s.card.entryId].dex).padStart(4, '0') : 'DEX'}</span>
+     <span class="chip ${voiceBusy ? 'busy' : ''}">${s.activeLanguage.toUpperCase()}${voiceBusy ? ' …' : ''}</span></div>`;
+  let body = '', foot = '';
+  switch (s.screen) {
+    case 'off': return '';
+    case 'booting': body = `<div class="big">diy-pokedex</div><div class="dim">${t.starting}</div>`; break;
+    case 'idle': body = `<div class="reticle"></div><div class="big">${t.point}</div>`; foot = t.press; break;
+    case 'scanning': body = `<div class="reticle" style="border-color:#f0b429"></div><div class="big">${s.scanStep === 'capture' ? t.capture : t.thinking}</div>`; break;
+    case 'noMatch': body = `<div class="err">?</div><div class="big">${s.noMatchReason === 'lowConfidence' ? t.unsure : t.noMatch}</div>`; foot = t.tryAgain; break;
+    case 'scanFailure': {
+      const [h, hint] = { network: [t.network, t.netHint], quota: [t.quota, t.quotaHint], camera: [t.camera, t.camHint] }[s.failure];
+      body = `<div class="err">!</div><div class="big">${h}</div><div class="dim">${hint}</div>`; foot = t.tryAgain; break;
+    }
+    case 'card': case 'shuttingDown': {
+      if (s.card) {
+        const en = ENTRIES[s.card.entryId];
+        body = `<div class="art">Artwork<br>(from Dex)</div>
+          <div class="name">${en.name[s.activeLanguage]}${s.card.guess ? ' ' + t.guess : ''}</div>
+          <div class="types">${en.types.map(x => `<span>${x}</span>`).join('')}</div>
+          ${s.card.formFallback ? `<div class="dim">${t.formNote}</div>` : ''}`;
+        foot = { waitingForVoice: '🔈 ' + t.loadingVoice, starting: '🔈 ' + t.starting2, speaking: '🔊 ' + t.reading + ' ▮▮▯▮▮▯', done: t.done, stopped: t.stopped, none: '' }[s.reading];
+      } else { body = `<div class="reticle"></div>`; }
+    }
+  }
+  let overlay = '';
+  if (s.screen === 'shuttingDown') {
+    overlay = `<div class="holdbar"><div class="big">${t.shutting}</div><div class="dim">⏻</div></div>`;
+  } else if (s.buttonHeldMs !== null && s.buttonHeldMs >= ScreenModel.HOLD_MS) {
+    const nl = ScreenModel.LANGUAGES[(ScreenModel.LANGUAGES.indexOf(s.activeLanguage) + 1) % 3];
+    const p = (s.buttonHeldMs - ScreenModel.HOLD_MS) / (ScreenModel.LONG_HOLD_MS - ScreenModel.HOLD_MS);
+    overlay = `<div class="holdbar"><div class="dim">${t.releaseFor}</div><div class="big">${T[nl].lang}</div>
+      <div class="bar"><div style="width:${Math.round(p * 100)}%"></div></div><div class="dim">⏻ ${t.keepHolding}</div></div>`;
+  }
+  const toast = s.toast && s.screen !== 'shuttingDown' ? `<div class="toast">${T[s.toast].lang}</div>` : '';
+  return top + `<div class="s-body">${body}</div>` + (foot ? `<div class="s-foot">${foot}</div>` : '') + overlay + toast;
+}
+
+const SCREEN_NAMES = { booting: 'Starting up', idle: 'Idle', scanning: 'Scan in progress', card: 'Card', noMatch: 'No match', scanFailure: 'Scan failure', shuttingDown: 'Shutting down', off: 'Off' };
+const READING_NAMES = { none: '—', waitingForVoice: 'waiting for Voice', starting: 'starting (≈2 s to first audio)', speaking: 'speaking', done: 'finished', stopped: 'stopped' };
+function stateRows(s) {
+  return [
+    ['Screen', SCREEN_NAMES[s.screen] + (s.scanStep ? ` · ${s.scanStep === 'capture' ? 'Capture' : 'Recognition'}` : '')],
+    ['Active Language', s.activeLanguage.toUpperCase()],
+    ['Voice', s.voice === 'ready' ? 'loaded' : 'loading (3.6–10 s on a Pi 3B+)'],
+    ['Card', s.card ? ENTRIES[s.card.entryId].name.en + (s.card.guess ? ' (guess)' : '') + (s.card.formFallback ? ' (Default Form fallback)' : '') : '—'],
+    ['Reading', READING_NAMES[s.reading]],
+    ['No match / failure', s.noMatchReason ? (s.noMatchReason === 'lowConfidence' ? 'low Confidence' : 'nothing found') : s.failure || '—'],
+    ['Button', s.buttonHeldMs === null ? 'up' : `down ${(s.buttonHeldMs / 1000).toFixed(1)} s`],
+    ['Seconds without activity', s.idleForS],
+  ];
+}
+
+function render() {
+  document.getElementById('screen').innerHTML = renderScreen(state);
+  document.getElementById('screen').style.background = state.screen === 'off' ? '#000' : '#0d1117';
+  const now = stateRows(state), before = prev ? stateRows(prev) : now;
+  document.getElementById('stateTable').innerHTML = now.map(([k, v], i) =>
+    `<tr class="${before[i][1] !== v ? 'changed' : ''}"><td>${k}</td><td>${v}</td></tr>`).join('');
+  document.getElementById('last').textContent = 'What just happened: ' + state.last;
+  // button meter
+  const ms = state.buttonHeldMs;
+  const pct = ms === null ? 0 : Math.min(100, ms / ScreenModel.LONG_HOLD_MS * 100);
+  document.querySelector('#meter > div').style.width = pct + '%';
+  document.getElementById('meterText').textContent = ms === null ? 'not pressed'
+    : ms < ScreenModel.HOLD_MS ? 'release now = Press' : 'release now = Hold';
+  document.querySelectorAll('[data-policy]').forEach(el => el.value = String(state.policy[el.dataset.policy]));
+  renderWorldButtons();
+  renderSteps();
+  schedule();
+}
+
+// ---------- world buttons (manual mode) ----------
+const WORLD = [
+  ['App ready', () => ({ type: 'appReady' })],
+  ['Voice loaded', () => ({ type: 'voiceLoaded' })],
+  ['Frame captured', () => ({ type: 'captured' })],
+  ['Gemini answers', () => ({ type: 'recognised', outcome: OUTCOMES[outcomeSel.value].outcome })],
+  ['First audio', () => ({ type: 'readingStarted' })],
+  ['Reading ends', () => ({ type: 'readingFinished' })],
+  ['10 s pass', () => ({ type: 'secondsPass', n: 10 })],
+  ['Power off done', () => ({ type: 'poweredOff' })],
+];
+function renderWorldButtons() {
+  const box = document.getElementById('worldBtns');
+  if (!box.childElementCount) WORLD.forEach(([label, mk]) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => dispatch(mk()); box.append(b); });
+}
+
+// ---------- auto-advance timers (keyed, so unrelated events don't restart them) ----------
+const timers = new Map();
+function schedule() {
+  const want = new Map();
+  if (document.getElementById('auto').checked) {
+    const s = state;
+    if (s.screen === 'booting') want.set('boot', [1500, () => ({ type: 'appReady' })]);
+    if (s.voice === 'loading' && s.screen !== 'off') want.set('voice:' + s.activeLanguage, [5000, () => ({ type: 'voiceLoaded' })]);
+    if (s.screen === 'scanning' && s.scanStep === 'capture') want.set('capture', [500, () => ({ type: 'captured' })]);
+    if (s.screen === 'scanning' && s.scanStep === 'recognition') want.set('recognition', [2500, () => ({ type: 'recognised', outcome: OUTCOMES[outcomeSel.value].outcome })]);
+    if (s.reading === 'starting') want.set('firstAudio', [2000, () => ({ type: 'readingStarted' })]);
+    if (s.reading === 'speaking') want.set('speak:' + s.activeLanguage, [8000, () => ({ type: 'readingFinished' })]);
+    if (s.screen === 'shuttingDown') want.set('off', [3000, () => ({ type: 'poweredOff' })]);
+    if ((s.screen === 'card' && !ScreenModel.readingActive(s)) || s.screen === 'noMatch' || s.screen === 'scanFailure') want.set('clock:' + s.screen, [1000, () => ({ type: 'secondsPass', n: 1 }), true]);
+  }
+  if (state.toast) want.set('toast:' + state.toast, [1500, () => ({ type: 'toastExpired' })]);
+  for (const [k, id] of timers) if (!want.has(k)) { clearTimeout(id); timers.delete(k); }
+  for (const [k, [ms, mk, repeat]] of want) if (!timers.has(k)) {
+    timers.set(k, setTimeout(() => { timers.delete(k); dispatch(mk()); }, ms));
+  }
+}
+document.getElementById('auto').onchange = render;
+
+// ---------- the physical button ----------
+let downAt = null, tick = null;
+const big = document.getElementById('bigbtn');
+function down(ev) { ev.preventDefault(); if (downAt) return; downAt = performance.now(); big.classList.add('down'); dispatch({ type: 'buttonDown' });
+  tick = setInterval(() => { if (state.buttonHeldMs === null) return up(); dispatch({ type: 'buttonHeld', ms: Math.round(performance.now() - downAt) }); }, 100); }
+function up() { if (!downAt) return; clearInterval(tick); big.classList.remove('down');
+  dispatch({ type: 'buttonHeld', ms: Math.round(performance.now() - downAt) }); downAt = null; dispatch({ type: 'buttonUp' }); }
+big.addEventListener('pointerdown', down);
+window.addEventListener('pointerup', up);
+
+function gesture(kind) {
+  dispatch({ type: 'buttonDown' });
+  const ms = { press: 200, hold: 1500, longhold: ScreenModel.LONG_HOLD_MS }[kind];
+  dispatch({ type: 'buttonHeld', ms });
+  dispatch({ type: 'buttonUp' });
+}
+
+document.querySelectorAll('[data-policy]').forEach(el => el.onchange = () => {
+  const v = el.dataset.policy === 'cardTimeoutS' ? Number(el.value) : el.value;
+  dispatch({ type: 'setPolicy', policy: { [el.dataset.policy]: v } });
+});
+
+// ---------- walkthroughs ----------
+const G = k => () => gesture(k);
+const W = (type, extra = {}) => () => dispatch({ type, ...extra });
+const R = key => () => { outcomeSel.value = key; dispatch({ type: 'recognised', outcome: OUTCOMES[key].outcome }); };
+const HELD = ms => () => dispatch({ type: 'buttonHeld', ms });
+const READY = { screen: 'idle', voice: 'ready', last: 'Ready: idle, English Voice loaded.' };
+
+const SCENARIOS = [
+  { name: 'Happy path', start: READY,
+    text: 'A child points at a Sparklet toy and presses. Watch the screen go idle → Scan → Card, then the Reading, then the Card timing out back to idle.',
+    steps: [['Press', G('press')], ['Camera: Frame captured', W('captured')], ['Gemini: Sparklet (94%)', R('sparklet')], ['Piper: first audio (~2 s later)', W('readingStarted')],
+            ['Reading ends (~8 s for a Description)', W('readingFinished')], ['60 s pass', W('secondsPass', { n: 60 })]] },
+  { name: 'Switch Language mid-Reading', start: READY,
+    text: 'The Card is being read in English and the child wants it in French. On a Pi 3B+ a new Voice takes 3.6–10 s to load: what does the screen say during that wait?',
+    steps: [['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: Sparklet', R('sparklet')], ['First audio', W('readingStarted')],
+            ['Hold (→ French)', G('hold')], ['French Voice loaded', W('voiceLoaded')], ['First audio', W('readingStarted')], ['Reading ends', W('readingFinished')]],
+    q: 'Try “Hold with a Card on screen” = no Reading, then replay.' },
+  { name: 'Press during Reading', start: READY,
+    text: 'The child gets bored and presses again while the Reading is still going. Flip “Press during a Reading” and replay to compare.',
+    steps: [['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: Sparklet', R('sparklet')], ['First audio', W('readingStarted')],
+            ['Press again', G('press')], ['(if a new Scan started) Frame captured', W('captured')], ['Gemini: Frostian Mossling (a Form)', R('form')]] },
+  { name: 'Hold vs Long hold', start: READY,
+    text: 'One button, three meanings. After 1 s the screen offers the next Language; the red bar counts down to Shutdown. Letting go before 4 s only changes Language. Reaching 4 s turns off even if you keep holding.',
+    steps: [['Button down', W('buttonDown')], ['…held 0.5 s (would be a Press)', HELD(500)], ['…held 1.5 s', HELD(1500)], ['…held 3 s', HELD(3000)], ['Let go → Language only', W('buttonUp')],
+            ['Button down again', W('buttonDown')], ['…held 4 s', HELD(4000)], ['Let go (ignored)', W('buttonUp')], ['Power off done', W('poweredOff')]] },
+  { name: 'Things go wrong', start: READY,
+    text: 'A Scan failure (nothing was looked at) and a No match (nothing was found) must look different. Also: an unsure Match and an unknown Form.',
+    steps: [['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: no network', R('network')],
+            ['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: nothing recognised', R('nothing')],
+            ['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: Sparklet, 45%', R('unsure')],
+            ['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: Mossling, unknown Form', R('unkForm')],
+            ['Press', G('press')], ['Frame captured', W('captured')], ['Gemini: quota exhausted', R('quota')], ['10 s pass', W('secondsPass', { n: 10 })]],
+    q: 'Flip “Low Confidence” to compare the 45% case.' },
+  { name: 'Too early', start: {},
+    text: 'Right after switching on: presses during start-up and during a Scan are ignored. A Scan finishing before the Voice is loaded makes the Reading wait.',
+    steps: [['Press (ignored)', G('press')], ['App ready', W('appReady')], ['Press', G('press')], ['Press again (ignored)', G('press')], ['Frame captured', W('captured')],
+            ['Gemini: Sparklet', R('sparklet')], ['English Voice loaded', W('voiceLoaded')], ['First audio', W('readingStarted')]] },
+];
+let active = 0, stepIdx = 0;
+function startScenario(i) {
+  active = i; stepIdx = 0;
+  document.getElementById('auto').checked = false;
+  const policy = state ? state.policy : {};
+  prev = null; state = ScreenModel.initial(policy, SCENARIOS[i].start); render();
+}
+function renderSteps() {
+  const sc = SCENARIOS[active];
+  document.getElementById('tabs').innerHTML = SCENARIOS.map((x, i) => `<button class="${i === active ? 'active' : ''}" onclick="startScenario(${i})">${x.name}</button>`).join('');
+  const box = document.getElementById('scenario');
+  box.innerHTML = `<p style="margin:0">${sc.text}</p>${sc.q ? `<div class="q">${sc.q}</div>` : ''}<div class="steps"></div><div class="row" style="margin-top:10px"><button onclick="startScenario(${active})">Restart this walkthrough</button></div>`;
+  const steps = box.querySelector('.steps');
+  sc.steps.forEach(([label, fn], i) => {
+    const b = document.createElement('button');
+    b.textContent = `${i + 1}. ${label}`;
+    b.className = i < stepIdx ? 'done' : i === stepIdx ? 'next' : '';
+    b.onclick = () => { stepIdx = i + 1; fn(); };
+    steps.append(b);
+  });
+}
+function reset() { document.getElementById('auto').checked = true; prev = null; state = ScreenModel.initial(state ? state.policy : {}); render(); }
+
+state = ScreenModel.initial();
+render();
+</script>
+</body>
+</html>
