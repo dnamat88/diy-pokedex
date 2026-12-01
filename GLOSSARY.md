@@ -50,11 +50,11 @@ _Avoid_: Error
 ### Pokédex content
 
 **Species**:
-A kind of Pokémon, such as Pikachu. "Pokémon" is used only in user-facing text and the project name.
+A kind of Pokémon, one per National Pokédex number. "Pokémon" is used only in user-facing text and the project name.
 _Avoid_: Pokémon (in code and docs), Creature, Monster
 
 **Form**:
-A variant of a Species with its own look and name: regional, alternate, Mega and Gigantamax variants are Forms. Purely cosmetic variants (Unown letters, Vivillon patterns, costumed Pikachu) are not Forms; they count as the Default Form.
+A variant of a Species with its own look and name: regional, alternate, Mega and Gigantamax variants are Forms. Purely cosmetic variants (letters, wing patterns or costumes on the same Pokémon) are not Forms; they count as the Default Form.
 _Avoid_: Variant, Version
 
 **Default Form**:
