@@ -39,6 +39,7 @@ from pokedex import dex as dex_module
 from pokedex.dex import DexWriter, EntryType
 from pokedex.language import Language
 from pokedex.ports import Clock, PokeAPI
+from pokedex.recognition import FORM_WORDS
 from pokedex.screens import ARTWORK
 
 PACE_S = 0.1  # pause before every request, shared by all workers
@@ -84,15 +85,6 @@ COSMETIC_SUFFIXES = (
     "*-build",
     "*-mode",
 )
-
-# PokeAPI's words in a variety suffix, as Recognition's Form labels say them.
-_LABEL_WORDS = {
-    "alola": "alolan",
-    "galar": "galarian",
-    "hisui": "hisuian",
-    "paldea": "paldean",
-    "gmax": "gigantamax",
-}
 
 type Progress = Callable[[int, int], None]  # (Species done, Species in all)
 
@@ -152,7 +144,8 @@ def form_label(species_name: str, variety_name: str) -> str | None:
     suffix = variety_name.removeprefix(f"{species_name}-")
     if any(fnmatchcase(suffix, pattern) for pattern in COSMETIC_SUFFIXES):
         return None
-    return " ".join(_LABEL_WORDS.get(word, word) for word in suffix.split("-"))
+    # PokeAPI's short words in a variety suffix, spelled out as Recognition's Form labels say them.
+    return " ".join(FORM_WORDS.get(word, word) for word in suffix.split("-"))
 
 
 def choose_description(

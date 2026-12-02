@@ -24,7 +24,7 @@ from pokedex.prefetch import (
     form_label,
     prefetch,
 )
-from pokedex.recognition import Match, recognise
+from pokedex.recognition import FORM_WORDS, Match, recognise
 from pokedex.screens import ARTWORK
 from tests.fakes import WAIT_S, FakeCamera, FakePokeAPI, FakePorts, FakeVision, sentences
 from tests.harness import boot_to_idle, press, running
@@ -167,6 +167,22 @@ def test_cosmetic_variants_collapse_to_the_default_form(data_dir: Path) -> None:
 )
 def test_form_labels_use_recognitions_words(variety: str, label: str) -> None:
     assert form_label("blob", variety) == label
+
+
+def test_form_words_change_only_with_a_dex_schema_bump() -> None:
+    # Prefetch spells stored Form labels out with FORM_WORDS, and a complete Dex is
+    # never refilled: a change to the table leaves devices with the old labels unless
+    # SCHEMA_VERSION goes up too. Update both pinned values together.
+    assert (FORM_WORDS, dex_module.SCHEMA_VERSION) == (
+        {
+            "alola": "alolan",
+            "galar": "galarian",
+            "hisui": "hisuian",
+            "paldea": "paldean",
+            "gmax": "gigantamax",
+        },
+        2,
+    ), "FORM_WORDS changed: bump dex.SCHEMA_VERSION so devices refill their Dex"
 
 
 @pytest.mark.parametrize(

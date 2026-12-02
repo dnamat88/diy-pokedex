@@ -6,7 +6,10 @@ calls ``on_captured()``, once (the app posts ``Captured`` from it, so the screen
 can move on to "Looking…"). It then sends the Frame and a prompt asking for
 structured JSON (English Species name, Form label, Confidence) through the
 Vision port, validates the reply and resolves the Species by name in the Dex.
-A regional prefix on the Species name is stripped and becomes the Form
+Only the last JSON object in the reply counts: where the model "corrects
+itself", the correction wins. A short Form word is spelled out the way the Dex
+stores it ("galar" → galarian, "gmax" → gigantamax). A regional prefix on the
+Species name is stripped and becomes the Form
 ("Alolan Mossling" → Species Mossling, Form alolan). The model's Dex number, if
 it sends one, is never trusted: the Dex number always comes from the Dex. A
 Species name the Dex cannot resolve is a No match. A Match whose Confidence is
@@ -41,11 +44,23 @@ Reply with JSON only, no other text, in exactly this shape:
 "confidence": <how sure you are, from 0 to 1>}
 """
 
-_DEFAULT_FORM_LABELS = {"", "default", "normal"}
+# "null" and "none" too: some models write JSON null as text.
+_DEFAULT_FORM_LABELS = {"", "default", "normal", "null", "none"}
 
 # Words a model may put in front of a Species name to name a regional Form.
 # The Form label is the word itself, in lower case.
 REGIONAL_PREFIXES = frozenset({"alolan", "galarian", "hisuian", "paldean"})
+
+# Short words for a Form (PokeAPI's, and some models'), as the Form label spells them out.
+# Prefetch writes the Dex's Form labels with this table too, and a complete Dex is never
+# refilled: a change here needs a dex.SCHEMA_VERSION bump, or devices keep the old labels.
+FORM_WORDS = {
+    "alola": "alolan",
+    "galar": "galarian",
+    "hisui": "hisuian",
+    "paldea": "paldean",
+    "gmax": "gigantamax",
+}
 
 # HTTP statuses of a Vision error response, by the Scan failure cause they point to.
 _QUOTA_STATUSES = {402, 429}  # payment required; too many requests / daily allocation used up
@@ -121,12 +136,14 @@ def recognise(
 def strip_prefix(species: str, form: str | None) -> tuple[str, str | None]:
     """Split a Form prefix off a Species: ``("Alolan Mossling", None) -> ("Mossling", "alolan")``.
 
-    The prefix is a regional one, or the Form label the model gave
-    (``("Alolan Mossling", "alolan")`` strips it too). A Form label the model gave
-    wins over the prefix. A name with no such prefix comes back unchanged.
+    The prefix is a regional one, short or not (``"Alola Mossling"`` gives Form
+    alolan too), or the Form label the model gave (``("Alolan Mossling", "alolan")``
+    strips it too). A Form label the model gave wins over the prefix. A name with
+    no such prefix comes back unchanged.
     """
     first, _, rest = species.strip().partition(" ")
     prefix = first.casefold()
+    prefix = FORM_WORDS.get(prefix, prefix)
     if not rest.strip() or (prefix not in REGIONAL_PREFIXES and prefix != form):
         return species, form
     return rest.strip(), form or prefix
@@ -165,22 +182,30 @@ def _cause(status: int | None) -> Cause:
 
 
 def _parse(text: str) -> dict[str, Any]:
-    """The JSON object in a reply, tolerating a Markdown code fence around it."""
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end < start:
+    """The last JSON object in a reply: where the model "corrects itself", its
+    correction. Text around the objects (a code fence, prose, a stray brace) is
+    skipped, and an object nested in another is part of it, not a reply."""
+    if "{" not in text:
         raise ScanFailure(Cause.UNKNOWN, "reply has no JSON object")
-    try:
-        reply = json.loads(text[start : end + 1])
-    except json.JSONDecodeError as e:
-        raise ScanFailure(Cause.UNKNOWN, "reply is not valid JSON") from e
-    if not isinstance(reply, dict):
-        raise ScanFailure(Cause.UNKNOWN, "reply is not a JSON object")
+    decoder = json.JSONDecoder()
+    reply: dict[str, Any] | None = None
+    start = text.find("{")
+    while start != -1:
+        try:
+            reply, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            end = start + 1
+        start = text.find("{", end)
+    if reply is None:
+        raise ScanFailure(Cause.UNKNOWN, "reply is not valid JSON")
     return reply
 
 
 def _form(label: str | None) -> str | None:
-    """A Form label as the Dex stores it: lower case, words joined by single spaces."""
+    """A Form label as the Dex stores it: lower case, words joined by single spaces,
+    short words spelled out (``"Galar"`` gives ``"galarian"``)."""
     if label is None:
         return None
-    label = " ".join(label.replace("-", " ").replace("_", " ").casefold().split())
+    words = label.replace("-", " ").replace("_", " ").casefold().split()
+    label = " ".join(FORM_WORDS.get(word, word) for word in words)
     return None if label in _DEFAULT_FORM_LABELS else label
