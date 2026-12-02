@@ -9,6 +9,7 @@ import pytest
 from pokedex.dex import Dex
 from pokedex.ports import VisionError
 from pokedex.recognition import (
+    FORM_WORDS,
     REGIONAL_PREFIXES,
     Cause,
     Match,
@@ -144,22 +145,61 @@ def test_a_reply_wrapped_in_a_code_fence_is_accepted(dex: Dex) -> None:
     assert isinstance(reply(text, dex), Match)
 
 
+def test_when_the_model_corrects_itself_its_last_json_object_counts(dex: Dex) -> None:
+    first = json.dumps({"species": "Nothingmon", "form": None, "confidence": 0.0})
+    text = f"```json\n{first}\n```\nWait, let me correct myself:\n```json\n{mossling(0.9)}\n```"
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=None, uncertain=False)
+
+
+def test_a_stray_brace_before_the_json_object_is_skipped(dex: Dex) -> None:
+    text = f"I answer in the {{species, form}} shape:\n{mossling(0.9)}"
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=None, uncertain=False)
+
+
+def test_an_object_nested_in_the_reply_is_not_taken_for_the_reply(dex: Dex) -> None:
+    text = json.dumps(
+        {"species": "Mossling", "form": None, "confidence": 0.9, "extra": {"species": "Other"}}
+    )
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=None, uncertain=False)
+
+
 def test_a_form_label_is_kept_in_lower_case(dex: Dex) -> None:
     result = reply('{"species": "Mossling", "form": "Mega", "confidence": 0.9}', dex)
     assert isinstance(result, Match)
     assert result.form == "mega"
 
 
-@pytest.mark.parametrize("form", ['""', '"default"', '"Normal"'])
+@pytest.mark.parametrize("form", ['""', '"default"', '"Normal"', '"null"', '"None"'])
 def test_a_default_form_label_means_no_form(dex: Dex, form: str) -> None:
     result = reply(f'{{"species": "Mossling", "form": {form}, "confidence": 0.9}}', dex)
     assert isinstance(result, Match)
     assert result.form is None
 
 
+@pytest.mark.parametrize(("word", "label"), sorted(FORM_WORDS.items()))
+def test_a_short_form_word_becomes_the_form_label_the_dex_stores(
+    dex: Dex, word: str, label: str
+) -> None:
+    text = json.dumps({"species": "Mossling", "form": word.title(), "confidence": 0.9})
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=label, uncertain=False)
+
+
+def test_a_short_form_word_inside_a_longer_label_is_spelled_out(dex: Dex) -> None:
+    word, label = sorted(FORM_WORDS.items())[0]
+    text = json.dumps({"species": "Mossling", "form": f"{word}-style", "confidence": 0.9})
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form=f"{label} style", uncertain=False)
+
+
 @pytest.mark.parametrize("prefix", sorted(REGIONAL_PREFIXES))
 def test_a_regional_prefix_becomes_the_form(prefix: str) -> None:
     assert strip_prefix(f"{prefix.title()} Mossling", None) == ("Mossling", prefix)
+
+
+@pytest.mark.parametrize(
+    ("word", "label"), sorted((w, lb) for w, lb in FORM_WORDS.items() if lb in REGIONAL_PREFIXES)
+)
+def test_a_short_regional_prefix_becomes_the_form_label(word: str, label: str) -> None:
+    assert strip_prefix(f"{word.title()} Mossling", None) == ("Mossling", label)
 
 
 def test_a_prefix_matching_the_models_form_label_is_stripped() -> None:
