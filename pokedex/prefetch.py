@@ -5,6 +5,12 @@ fetches the names and Descriptions in each Language, then each Form: types,
 official Artwork (shrunk to fit the Card) and the Form's own names. Purely
 cosmetic variants collapse to the Default Form, so they are skipped.
 
+With an Embedder (the Free preset) it also makes each Form's Reference, the
+official Artwork on white as the model will see it when it picks, and stores
+the Reference's embedding: one call per Form, about 0.04 Neurons each. A Dex
+filled without embeddings is thrown away and refilled once an Embedder is
+there; a Dex with them is kept without one (the Paid preset ignores them).
+
 Each Species is committed to the Dex as one unit. An interrupted Prefetch
 (dropped connection, power cut, Ctrl-C) leaves only whole Species behind,
 and a rerun skips them. Once every Species is in, the Dex is marked complete
@@ -38,12 +44,17 @@ from PIL import Image
 from pokedex import dex as dex_module
 from pokedex.dex import DexWriter, EntryType
 from pokedex.language import Language
-from pokedex.ports import Clock, PokeAPI
+from pokedex.ports import Clock, Embedder, PokeAPI
 from pokedex.recognition import FORM_WORDS
 from pokedex.screens import ARTWORK
 
 PACE_S = 0.1  # pause before every request, shared by all workers
 WORKERS = 4  # Species fetched at once
+# A Reference: the Artwork shrunk to fit REFERENCE_ART, centred on a white square
+# REFERENCE wide. The sizes, colour and JPEG quality are the ones measured in #110.
+REFERENCE = 448
+REFERENCE_ART = 384
+REFERENCE_QUALITY = 85
 
 # Suffixes of PokeAPI variety names (the part after the Species name) that are only
 # cosmetic: costumes, colours, sizes, totem sizes, ability or battle-mode twins.
@@ -90,19 +101,25 @@ type Progress = Callable[[int, int], None]  # (Species done, Species in all)
 
 
 def prefetch(
-    pokeapi: PokeAPI, data_dir: Path, clock: Clock, *, on_progress: Progress | None = None
+    pokeapi: PokeAPI,
+    data_dir: Path,
+    clock: Clock,
+    *,
+    embedder: Embedder | None = None,
+    on_progress: Progress | None = None,
 ) -> None:
     """Fill the Dex in ``data_dir``, resuming where an earlier run stopped.
 
-    Raises whatever the PokeAPI port raises (``OSError``) and stops there: rerun to resume.
+    Raises whatever the PokeAPI port raises (``OSError``), or the Embedder
+    (``VisionError``), and stops there: rerun to resume.
     """
-    if dex_module.stored_version(data_dir) != dex_module.SCHEMA_VERSION:
-        dex_module.discard(data_dir)  # another schema, or damaged: rebuild, never migrate
-    elif dex_module.is_complete(data_dir):
+    if is_done(data_dir, embeddings=embedder is not None):
         return
+    if _must_discard(data_dir, embeddings=embedder is not None):
+        dex_module.discard(data_dir)  # rebuild, never migrate
     data_dir.mkdir(parents=True, exist_ok=True)
     api = _PacedAPI(pokeapi, clock)
-    with DexWriter(data_dir) as writer:
+    with DexWriter(data_dir, embeddings=embedder is not None) as writer:
         total = api.resource("pokemon-species?limit=1")["count"]
         done = writer.species_numbers()
         if on_progress:
@@ -110,7 +127,9 @@ def prefetch(
         todo = [n for n in range(1, total + 1) if n not in done]
         failure: BaseException | None = None
         with ThreadPoolExecutor(WORKERS, thread_name_prefix="prefetch") as pool:
-            futures: list[Future[_Species]] = [pool.submit(_fetch_species, api, n) for n in todo]
+            futures: list[Future[_Species]] = [
+                pool.submit(_fetch_species, api, embedder, n) for n in todo
+            ]
             try:
                 for future in as_completed(futures):
                     if future.cancelled():
@@ -133,6 +152,35 @@ def prefetch(
         if failure is not None:
             raise failure
         writer.mark_complete()
+
+
+def is_done(data_dir: Path, *, embeddings: bool) -> bool:
+    """Whether the Dex in ``data_dir`` is complete, with embeddings if ``embeddings``."""
+    return not _must_discard(data_dir, embeddings=embeddings) and dex_module.is_complete(data_dir)
+
+
+def _must_discard(data_dir: Path, *, embeddings: bool) -> bool:
+    """Whether the Dex in ``data_dir`` cannot be kept or resumed: another schema
+    (or damaged), or filled without the embeddings that are now wanted. A Dex
+    with embeddings is kept once complete, but not resumed without them."""
+    if dex_module.stored_version(data_dir) != dex_module.SCHEMA_VERSION:
+        return True  # with no Dex at all, discarding does nothing
+    has = dex_module.has_embeddings(data_dir)
+    if dex_module.is_complete(data_dir):
+        return embeddings and not has
+    return has != embeddings
+
+
+def reference_picture(artwork: bytes) -> bytes:
+    """A Reference: the Artwork shrunk onto a white square, as a JPEG."""
+    with Image.open(io.BytesIO(artwork)) as original:
+        image = original.convert("RGBA")
+    image.thumbnail((REFERENCE_ART, REFERENCE_ART))
+    square = Image.new("RGB", (REFERENCE, REFERENCE), "white")
+    square.paste(image, ((REFERENCE - image.width) // 2, (REFERENCE - image.height) // 2), image)
+    buffer = io.BytesIO()
+    square.save(buffer, format="JPEG", quality=REFERENCE_QUALITY)
+    return buffer.getvalue()
 
 
 def form_label(species_name: str, variety_name: str) -> str | None:
@@ -234,6 +282,15 @@ class _PacedAPI:
 
 
 @dataclass(frozen=True)
+class _Look:
+    """A Form's Reference and its embedding."""
+
+    form: str | None
+    embedding: list[float]
+    reference_jpeg: bytes
+
+
+@dataclass(frozen=True)
 class _Entry:
     form: str | None
     language: Language
@@ -250,6 +307,7 @@ class _Species:
     dex_number: int
     english: str
     entries: tuple[_Entry, ...]
+    looks: tuple[_Look, ...] = ()
 
 
 def _write_species(writer: DexWriter, species: _Species) -> None:
@@ -264,9 +322,11 @@ def _write_species(writer: DexWriter, species: _Species) -> None:
             description=entry.description,
             artwork_png=entry.artwork_png,
         )
+    for look in species.looks:
+        writer.add_embedding(species.dex_number, look.form, look.embedding, look.reference_jpeg)
 
 
-def _fetch_species(api: _PacedAPI, dex_number: int) -> _Species:
+def _fetch_species(api: _PacedAPI, embedder: Embedder | None, dex_number: int) -> _Species:
     """Everything the Dex keeps about one Species. Runs on a worker; never touches the Dex."""
     species = api.resource(f"pokemon-species/{dex_number}")
     names = _names(species["names"])
@@ -277,6 +337,7 @@ def _fetch_species(api: _PacedAPI, dex_number: int) -> _Species:
         for lang in Language
     }
     entries: list[_Entry] = []
+    looks: list[_Look] = []
     for variety in species["varieties"]:
         variety_name = variety["pokemon"]["name"]
         if variety["is_default"]:
@@ -287,7 +348,11 @@ def _fetch_species(api: _PacedAPI, dex_number: int) -> _Species:
                 continue  # cosmetic: the Default Form stands for it
         pokemon = api.resource(f"pokemon/{variety_name}")
         types = sorted(pokemon["types"], key=lambda t: t["slot"])
-        art = _card_artwork(api, pokemon)
+        original = _artwork(api, pokemon)
+        art = _card_artwork(original)
+        if embedder is not None and original is not None:
+            reference = reference_picture(original)
+            looks.append(_Look(form, embedder.embed(reference), reference))
         entry_names = species_names if form is None else _form_names(api, pokemon, species_names)
         entries.extend(
             _Entry(
@@ -304,7 +369,7 @@ def _fetch_species(api: _PacedAPI, dex_number: int) -> _Species:
             )
             for lang in Language
         )
-    return _Species(dex_number, english, tuple(entries))
+    return _Species(dex_number, english, tuple(entries), tuple(looks))
 
 
 def _form_names(
@@ -330,12 +395,17 @@ def _type_name(api: _PacedAPI, key: str, language: Language) -> str:
     return names.get(language) or names.get(Language.EN) or key.capitalize()
 
 
-def _card_artwork(api: _PacedAPI, pokemon: dict[str, Any]) -> bytes:
-    """The official Artwork, shrunk to fit the Card; a blank square if there is none."""
+def _artwork(api: _PacedAPI, pokemon: dict[str, Any]) -> bytes | None:
+    """The official Artwork file as PokeAPI serves it; None if there is none."""
     sprites = pokemon["sprites"]
     url = sprites["other"]["official-artwork"]["front_default"] or sprites["front_default"]
-    if url:
-        with Image.open(io.BytesIO(api.artwork(url))) as original:
+    return api.artwork(url) if url else None
+
+
+def _card_artwork(artwork: bytes | None) -> bytes:
+    """The Artwork shrunk to fit the Card; a blank square if there is none."""
+    if artwork is not None:
+        with Image.open(io.BytesIO(artwork)) as original:
             image = original.convert("RGBA")
         image.thumbnail((ARTWORK, ARTWORK))
     else:

@@ -21,9 +21,16 @@ import pytest
 from pokedex import config as config_module
 from pokedex.adapters.download import HttpDownloader
 from pokedex.adapters.pokeapi import HttpPokeAPI
-from pokedex.adapters.vision import HttpVision, vision_from_config
+from pokedex.adapters.vision import (
+    HttpEmbedder,
+    HttpVision,
+    embedder_for,
+    embedder_from_config,
+    vision_from_config,
+)
 from pokedex.config import RecognitionConfig, VisionPreset
 from pokedex.dex import Dex
+from pokedex.ports import VisionError
 from pokedex.recognition import Cause, Match, NoMatch, ScanFailure, recognise
 from tests.conftest import ROOT
 from tests.fakes import FakeCamera
@@ -124,7 +131,7 @@ def test_the_free_preset_puts_the_account_id_in_the_url_and_turns_thinking_off(
     server: Server,
 ) -> None:
     server.reply(REPLY)
-    assert vision(server, "free").ask(FRAME, PROMPT) == REPLY
+    assert vision(server, "free").ask([PROMPT, FRAME]) == REPLY
     (request,) = server.requests
     assert request["method"] == "POST"
     assert request["path"] == f"/client/v4/accounts/{ACCOUNT_ID}/ai/v1/chat/completions"
@@ -136,7 +143,7 @@ def test_the_free_preset_puts_the_account_id_in_the_url_and_turns_thinking_off(
 
 def test_the_paid_preset_sends_no_thinking_switch(server: Server) -> None:
     server.reply(REPLY)
-    assert vision(server, "paid").ask(FRAME, PROMPT) == REPLY
+    assert vision(server, "paid").ask([PROMPT, FRAME]) == REPLY
     (request,) = server.requests
     assert request["path"] == "/v1/chat/completions"
     body = sent(server)
@@ -146,7 +153,7 @@ def test_the_paid_preset_sends_no_thinking_switch(server: Server) -> None:
 
 def test_the_frame_goes_as_a_data_url_next_to_the_prompt(server: Server) -> None:
     server.reply(REPLY)
-    vision(server, "paid").ask(FRAME, PROMPT)
+    vision(server, "paid").ask([PROMPT, FRAME])
     (message,) = sent(server)["messages"]
     assert message["role"] == "user"
     text, image = message["content"]
@@ -166,7 +173,7 @@ def test_config_selects_the_preset(server: Server, preset: str) -> None:
         presets={name: local(p, server) for name, p in shipped.presets.items()},
     )
     server.reply(REPLY)
-    vision_from_config(config, ENV).ask(FRAME, PROMPT)
+    vision_from_config(config, ENV).ask([PROMPT, FRAME])
     assert sent(server)["model"] == shipped.presets[preset].model
 
 
@@ -190,7 +197,15 @@ def recognise_frame(v: HttpVision, dex: Dex) -> Match | NoMatch:
     """Recognise ``FRAME``, as a fake camera Captures it, through the real Vision adapter."""
     camera = FakeCamera()
     camera.frame = FRAME
-    return recognise(camera=camera, vision=v, dex=dex, threshold=0.6, on_captured=lambda: None)
+    return recognise(
+        camera=camera,
+        vision=v,
+        embedder=None,
+        dex=dex,
+        threshold=0.6,
+        margin_threshold=0.035,
+        on_captured=lambda: None,
+    )
 
 
 def scan_failure(v: HttpVision, dex: Dex) -> ScanFailure:
@@ -370,3 +385,133 @@ def test_a_missing_file_is_an_os_error(server: Server, tmp_path: Path) -> None:
     server.answer = Answer(status=404, body=b"Not Found")
     with pytest.raises(OSError):
         HttpDownloader().download(f"{server.url}/gone.onnx", tmp_path / "gone.onnx", None)
+
+
+# --- Vision: a message of several pictures -------------------------------------
+
+
+def test_the_parts_go_in_order_text_and_pictures(server: Server) -> None:
+    server.reply(REPLY)
+    second = b"\xff\xd8 another invented picture \xff\xd9"
+    vision(server, "free").ask(["Reference 1: Mossling", second, "Photo:", FRAME, PROMPT])
+    (message,) = sent(server)["messages"]
+    kinds = [part["type"] for part in message["content"]]
+    assert kinds == ["text", "image_url", "text", "image_url", "text"]
+    pictures = [
+        base64.b64decode(part["image_url"]["url"].partition(",")[2])
+        for part in message["content"]
+        if part["type"] == "image_url"
+    ]
+    assert pictures == [second, FRAME]
+    assert message["content"][4] == {"type": "text", "text": PROMPT}
+
+
+def test_a_timeout_is_flagged_as_one(server: Server) -> None:
+    server.answer = Answer(delay_s=1.0)
+    with pytest.raises(VisionError) as raised:
+        vision(server, "paid", timeout_s=0.1).ask([PROMPT, FRAME])
+    assert raised.value.status is None
+    assert raised.value.timed_out
+
+
+def test_a_refused_connection_is_not_a_timeout() -> None:
+    preset = replace(shipped_recognition().presets["paid"], base_url="http://127.0.0.1:9/v1")
+    with pytest.raises(VisionError) as raised:
+        HttpVision(preset, ENV).ask([PROMPT, FRAME])
+    assert raised.value.status is None
+    assert not raised.value.timed_out
+
+
+# --- The Embedder ---------------------------------------------------------------
+
+
+def embedding_reply(numbers: object) -> bytes:
+    return json.dumps({"result": {"data": [{"embedding": numbers}]}, "success": True}).encode()
+
+
+def embedder(server: Server, env: dict[str, str] = ENV) -> HttpEmbedder:
+    found = embedder_for(local(shipped_recognition().presets["free"], server), env)
+    assert found is not None
+    return found
+
+
+def test_only_the_workers_ai_preset_has_an_embedder() -> None:
+    presets = shipped_recognition().presets
+    assert isinstance(embedder_for(presets["free"], ENV), HttpEmbedder)
+    assert embedder_for(presets["paid"], ENV) is None
+
+
+def test_config_gives_the_selected_presets_embedder() -> None:
+    shipped = shipped_recognition()
+    assert isinstance(embedder_from_config(replace(shipped, preset="free"), ENV), HttpEmbedder)
+    assert embedder_from_config(replace(shipped, preset="paid"), ENV) is None
+
+
+def test_the_embedder_sends_the_picture_to_the_embedding_model(server: Server) -> None:
+    server.answer = Answer(body=embedding_reply([0.5, -1, 2.25]))
+    assert embedder(server).embed(FRAME) == [0.5, -1.0, 2.25]
+    (request,) = server.requests
+    assert request["method"] == "POST"
+    assert request["path"] == (
+        f"/client/v4/accounts/{ACCOUNT_ID}/ai/run/@cf/google/embeddinggemma-2"
+    )
+    assert request["headers"]["Authorization"] == f"Bearer {KEY}"
+    (message,) = sent(server)["messages"]
+    (picture,) = message["content"]
+    assert picture["type"] == "image_url"
+    assert base64.b64decode(picture["image_url"]["url"].partition(",")[2]) == FRAME
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        json.dumps({"result": {}}).encode(),
+        embedding_reply([]),
+        embedding_reply(["a", "b"]),
+        embedding_reply([True, 1.0]),
+        embedding_reply("1, 2"),
+    ],
+    ids=["not-json", "no-data", "empty", "text", "bools", "a-string"],
+)
+def test_an_embedding_reply_of_the_wrong_shape_is_a_vision_error(
+    server: Server, body: bytes
+) -> None:
+    server.answer = Answer(body=body)
+    with pytest.raises(VisionError):
+        embedder(server).embed(FRAME)
+
+
+@pytest.mark.parametrize("status", [401, 429, 500])
+def test_an_embedding_error_status_is_a_vision_error_with_it(server: Server, status: int) -> None:
+    server.answer = Answer(status=status)
+    with pytest.raises(VisionError) as raised:
+        embedder(server).embed(FRAME)
+    assert raised.value.status == status
+
+
+@pytest.mark.parametrize("missing", ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"])
+def test_a_missing_secret_is_a_key_error_without_calling_the_embedding_model(
+    server: Server, missing: str
+) -> None:
+    env = {k: v for k, v in ENV.items() if k != missing}
+    with pytest.raises(VisionError) as raised:
+        embedder(server, env).embed(FRAME)
+    assert raised.value.status == 401
+    assert server.requests == []
+
+
+def test_the_embedder_keeps_the_key_and_account_id_out_of_logs_and_errors(
+    server: Server, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    texts: list[str] = []
+    for answer in (Answer(status=401), Answer(body=b"not json")):
+        server.answer = answer  # error bodies echo the key and the URL with the Account ID
+        with pytest.raises(VisionError) as raised:
+            embedder(server).embed(FRAME)
+        texts += [str(raised.value), repr(raised.value)]
+    texts.append(caplog.text)
+    for text in texts:
+        assert KEY not in text
+        assert ACCOUNT_ID not in text

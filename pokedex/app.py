@@ -212,8 +212,10 @@ class App:
             result = recognise(
                 camera=self._ports.camera,
                 vision=self._ports.vision,
+                embedder=self._ports.embedder,
                 dex=self._dex,
                 threshold=self._config.recognition.confidence_threshold,
+                margin_threshold=self._config.recognition.margin_threshold,
                 on_captured=lambda: self._post(Captured(scan_id)),
             )
             if isinstance(result, Match):

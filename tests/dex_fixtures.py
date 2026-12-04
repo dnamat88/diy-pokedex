@@ -3,7 +3,9 @@
 Nothing here is Nintendo/TPC content, and nothing comes from PokeAPI.
 """
 
+import hashlib
 import io
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -112,9 +114,9 @@ def _blob(*, body: str, outline: str, leaf: str) -> bytes:
     return buffer.getvalue()
 
 
-def seed_dex(data_dir: Path) -> Dex:
+def seed_dex(data_dir: Path, *, embeddings: bool = False) -> Dex:
     art = artwork_png()
-    with DexWriter(data_dir) as dex:
+    with DexWriter(data_dir, embeddings=embeddings) as dex:
         dex.add_species(MOSSLING, "Mossling")
         for language, (name, types, description) in MOSSLING_ENTRIES.items():
             dex.add_entry(
@@ -138,4 +140,46 @@ def seed_dex(data_dir: Path) -> Dex:
                 artwork_png=frost_art,
             )
         dex.mark_complete()
+    return Dex(data_dir)
+
+
+def reference_jpeg(dex_number: int, form: str | None) -> bytes:
+    """A small square in a colour of its own per Form, drawn in code: a Form's Reference."""
+    digest = hashlib.sha256(f"{dex_number}-{form}".encode()).digest()
+    image = Image.new("RGB", (16, 16), (digest[0], digest[1], digest[2]))
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def blobbit_name(dex_number: int, form: str | None) -> str:
+    """The invented English name of a Blobbit, the made-up Species a gallery Dex adds."""
+    return f"Blobbit {dex_number}" + (f" ({form})" if form else "")
+
+
+def seed_gallery(data_dir: Path, looks: Mapping[tuple[int, str | None], Sequence[float]]) -> Dex:
+    """A Dex with embeddings: ``looks`` gives each Form its embedding.
+
+    Mossling and its Frostian Form are those of ``seed_dex``; every other Dex
+    number is a Blobbit (``blobbit_name``), with a Default Form even when only
+    other Forms are listed. Each listed Form gets its ``reference_jpeg``.
+    """
+    seed_dex(data_dir, embeddings=True)
+    with DexWriter(data_dir) as dex:
+        for dex_number in sorted({n for n, _ in looks} - {MOSSLING}):
+            dex.add_species(dex_number, blobbit_name(dex_number, None))
+            forms = {None} | {form for n, form in looks if n == dex_number}
+            for form in forms:
+                for language in Language:
+                    dex.add_entry(
+                        dex_number,
+                        form,
+                        language,
+                        name=blobbit_name(dex_number, form),
+                        types=(EntryType(STONE, "Stone"),),
+                        description=None if form else "An invented blob.",
+                        artwork_png=artwork_png(),
+                    )
+        for (dex_number, form), embedding in looks.items():
+            dex.add_embedding(dex_number, form, embedding, reference_jpeg(dex_number, form))
     return Dex(data_dir)

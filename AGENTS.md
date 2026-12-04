@@ -51,14 +51,14 @@ Device trials: `scripts/deploy-pi <branch> [setup flags]` pushes the branch, the
 Each module's docstring is its spec; read it before changing the module.
 
 - `device.py`: the pure `step(state, event) -> (state, effects)`, every screen and Gesture policy. `core.py`, the pure core around it: `Core.handle(item) -> commands` feeds Device, the GestureDetector and the Preview pacing (when to ask the camera for a Preview picture, which ones are drawn) in their order. `app.py`, the runtime, carries out the commands (one main thread, one event queue, workers that post back).
-- `recognition.py` (camera → Capture + Recognition → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (panel-sized images, EN/FR/IT text).
+- `recognition.py` (camera → Capture + Recognition: the question, the Embedding search over `dex.py`, the Pick → `Match | NoMatch`, or `ScanFailure(Cause)`), `dex.py` (the on-device Entries), `narrator.py` + `reading_cache.py` (Readings), `gestures.py` (raw edges → Gestures), `screens.py` + `strings.py` (panel-sized images, EN/FR/IT text).
 - `prefetch.py`, `selftest.py`, `setup.py`: the non-app commands.
 - `language.py`: the supported Languages, in the order a Hold cycles through them.
 - `config.py`: the only reader of `config.toml`; pass `Config` parts in.
 
 ### Seams
 
-Hardware, network and time go through the nine ports in `pokedex/ports.py`; setup's system commands go through `System` and its downloads through `Downloader`, both in `pokedex/setup.py`. Fakes are in `tests/fakes.py`; tests drive the app through them and assert on the fake Display and Speaker. Real adapters live in `pokedex/adapters/`, stay thin (CI never runs them), and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
+Hardware, network and time go through the ten ports in `pokedex/ports.py`; setup's system commands go through `System` and its downloads through `Downloader`, both in `pokedex/setup.py`. Fakes are in `tests/fakes.py`; tests drive the app through them and assert on the fake Display and Speaker. Real adapters live in `pokedex/adapters/`, stay thin (CI never runs them), and are the only place allowed to import Pi-only or heavy libraries, lazily (ruff TID251/TID253).
 
 ### Privacy and content rules
 

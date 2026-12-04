@@ -24,14 +24,15 @@ Setup copies `config.example.toml` to `config.toml` the first time. Edit `config
 | `[display] dc_pin`, `reset_pin`, `backlight_pin` | `25`, `27`, `24` | You wired them to other GPIO pins (BCM numbers). Avoid 18, 19 and 21 while the I2S amplifier is in use |
 | `[audio] device` | `"default"` | The sound should go to another ALSA (Linux sound system) device; list them with `aplay -L` |
 | `[gestures] hold_s`, `long_hold_s` | `1.0`, `4.0` | The Press / Hold / Long hold timings feel wrong on your button |
-| `[recognition] confidence_threshold` | `0.6` | Too many or too few "?" after names |
+| `[recognition] margin_threshold` | `0.035` | Free preset: the AI is asked to choose too often (Neurons run out) or too rarely (wrong names without a "?"). Lower it with care: no non-Pokémon photo reached 0.032 in the tests |
+| `[recognition] confidence_threshold` | `0.6` | Paid preset: too many or too few "?" after names |
 | `[reading] cache_cap_mb` | `500` | Your SD card is small or large: the space kept for the Reading cache |
 
 A different sound output (USB speaker, HDMI, the headphone jack) also means undoing what setup did for the amplifier in `/boot/firmware/config.txt`: setup adds `dtoverlay=max98357a` and `dtparam=audio=off`, adds `noaudio` to the `dtoverlay=vc4-kms-v3d` line (no HDMI sound), and keeps a backup next to it as `config.txt.pokedex-backup`. Setup adds them again on every run, so this is a change to `pokedex/setup.py` too.
 
 ## 2. Writing an adapter
 
-Hardware, network and time reach the code only through nine **ports**: small interfaces in [`pokedex/ports.py`](../pokedex/ports.py). Each has one **adapter**, the real code for the reference hardware, in [`pokedex/adapters/`](../pokedex/adapters/). Another build writes a new adapter for the same interface and nothing else: the rest of the code does not know which adapter it talks to.
+Hardware, network and time reach the code only through ten **ports**: small interfaces in [`pokedex/ports.py`](../pokedex/ports.py). Each has one **adapter**, the real code for the reference hardware, in [`pokedex/adapters/`](../pokedex/adapters/). Another build writes a new adapter for the same interface and nothing else: the rest of the code does not know which adapter it talks to.
 
 The four hardware ports:
 
@@ -42,7 +43,7 @@ The four hardware ports:
 | Button | `listen(on_edge)` reports each raw press and release with its time; no timing logic | `GpioButton` in `adapters/button.py` (libgpiod) | An adapter for a button on an I/O expander or a USB keypad |
 | Speaker | `play(chunk)` plays raw 16-bit mono audio and blocks; `stop()` stops at once | `AplaySpeaker` in `adapters/speaker.py` (ALSA `aplay`) | Usually not needed: change `[audio] device` instead |
 
-The other five (Synth, Vision, PokeAPI, Clock, Power) do not depend on the board.
+The other six (Synth, Vision, Embedder, PokeAPI, Clock, Power) do not depend on the board.
 
 Steps:
 

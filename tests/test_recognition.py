@@ -35,8 +35,10 @@ def run(
     return recognise(
         camera=camera or FakeCamera(),
         vision=vision,
+        embedder=None,
         dex=dex,
         threshold=threshold,
+        margin_threshold=0.035,
         on_captured=on_captured,
     )
 
@@ -60,7 +62,7 @@ def test_sends_the_captured_frame_with_a_prompt_asking_for_structured_json(dex: 
     vision = FakeVision()
     vision.replies.append('{"species": null, "form": null, "confidence": 0.0}')
     run(vision, dex, camera=camera)
-    [(jpeg, prompt)] = vision.asked
+    [(prompt, jpeg)] = vision.asked
     assert jpeg == camera.frame
     for field in ('"species"', '"form"', '"confidence"', "JSON", "English"):
         assert field in prompt

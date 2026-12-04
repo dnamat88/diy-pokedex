@@ -21,8 +21,10 @@ its time, and ends with a summary:
   a generated solid-colour image, then saved to the env file (mode 600).
 - **Voices**: the three Piper Voices from ``rhasspy/piper-voices`` at a
   pinned revision, each file checked against its sha256.
-- **Prefetch**: the full, blocking, resumable Prefetch. A Dex of another
-  schema is rebuilt; a complete one is kept. The Reading cache is never touched.
+- **Prefetch**: the full, blocking, resumable Prefetch, with embeddings when
+  the preset has an Embedder (the Free preset). A Dex of another schema, or
+  without the embeddings now wanted, is rebuilt; a complete one is kept. The
+  Reading cache is never touched.
 - **Service**: ``pokedex.service`` (enabled at boot, running as the cloner),
   the groups the hardware needs, and a polkit rule allowing power-off only.
 - **Self-test**: the non-interactive self-test, with the service stopped.
@@ -64,7 +66,7 @@ from pokedex import prefetch as prefetch_module
 from pokedex.adapters.synth import VOICES_DIR
 from pokedex.config import Config, VisionPreset
 from pokedex.language import Language
-from pokedex.ports import Clock, PokeAPI, Vision, VisionError
+from pokedex.ports import Clock, Embedder, PokeAPI, Vision, VisionError
 
 CLONE = Path(__file__).resolve().parent.parent  # the git clone setup runs from
 ENV_FILE = Path("~/.config/pokedex/env").expanduser()
@@ -292,6 +294,7 @@ class PhaseResult:
 
 
 type VisionFactory = Callable[[VisionPreset, Mapping[str, str]], Vision]
+type EmbedderFactory = Callable[[VisionPreset, Mapping[str, str]], Embedder | None]
 
 
 def setup(
@@ -300,6 +303,7 @@ def setup(
     *,
     system: System,
     vision_for: VisionFactory,
+    embedder_for: EmbedderFactory,
     downloader: Downloader,
     pokeapi: PokeAPI,
     clock: Clock,
@@ -325,6 +329,7 @@ def setup(
         log,
         system=system,
         vision_for=vision_for,
+        embedder_for=embedder_for,
         downloader=downloader,
         pokeapi=pokeapi,
         clock=clock,
@@ -454,6 +459,7 @@ class _Run:
         *,
         system: System,
         vision_for: VisionFactory,
+        embedder_for: EmbedderFactory,
         downloader: Downloader,
         pokeapi: PokeAPI,
         clock: Clock,
@@ -467,6 +473,7 @@ class _Run:
         self.log = log
         self.system = system
         self.vision_for = vision_for
+        self.embedder_for = embedder_for
         self.downloader = downloader
         self.pokeapi = pokeapi
         self.clock = clock
@@ -720,7 +727,7 @@ class _Run:
                 )
         self.log.show(f"Checking with one call to {_host(preset)}…")
         try:
-            self.vision_for(preset, values).ask(solid_jpeg(), CHECK_PROMPT)
+            self.vision_for(preset, values).ask([CHECK_PROMPT, solid_jpeg()])
         except VisionError as e:
             return credential_problem(name, preset, e.status)
         except OSError as e:
@@ -773,16 +780,23 @@ class _Run:
     # ── Prefetch ──────────────────────────────────────────────────────────────
 
     def prefetch(self) -> str:
-        version = dex_module.stored_version(self.data_dir)
-        if version == dex_module.SCHEMA_VERSION and dex_module.is_complete(self.data_dir):
+        config = _load(self.paths.config)
+        name = config.recognition.preset
+        preset = config.recognition.presets[name]
+        embedder = self.embedder_for(preset, read_env_file(self.paths.env_file))
+        embeddings = embedder is not None
+        if prefetch_module.is_done(self.data_dir, embeddings=embeddings):
             return "Dex complete, kept"
         if self._service_active():  # an upgrade: the old app must not read a Dex being rebuilt
             self._sudo(["systemctl", "stop", SERVICE])
             self.log.say(f"  {SERVICE} stopped until the Dex is complete")
+        version = dex_module.stored_version(self.data_dir)
         if version is None:
             how = "Dex filled"
         elif version != dex_module.SCHEMA_VERSION:
             how = f"Dex rebuilt (schema {version} → {dex_module.SCHEMA_VERSION})"
+        elif dex_module.has_embeddings(self.data_dir) != embeddings:
+            how = f"Dex rebuilt {'with' if embeddings else 'without'} embeddings"
         else:
             how = "Dex resumed and completed"
         bar = prefetch_module.ProgressBar(self.terminal.out)
@@ -794,12 +808,23 @@ class _Run:
             bar(done, total)
 
         try:
-            prefetch_module.prefetch(self.pokeapi, self.data_dir, self.clock, on_progress=progress)
+            prefetch_module.prefetch(
+                self.pokeapi,
+                self.data_dir,
+                self.clock,
+                embedder=embedder,
+                on_progress=progress,
+            )
         except OSError as e:
             raise PhaseFailed(
                 f"PokeAPI stopped answering ({type(e).__name__}): rerun to resume where it stopped"
             ) from None
-        return f"{how}: {species} Species"
+        except VisionError as e:
+            problem = credential_problem(name, preset, e.status, str(e))
+            raise PhaseFailed(
+                f"the embeddings stopped ({problem}): rerun to resume where it stopped"
+            ) from None
+        return f"{how}: {species} Species{', with embeddings' if embeddings else ''}"
 
     # ── Service ───────────────────────────────────────────────────────────────
 

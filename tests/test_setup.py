@@ -19,7 +19,7 @@ from pokedex.language import Language
 from pokedex.ports import VisionError
 from pokedex.setup import FAILED, OK, REBOOT_NEEDED, Options, Paths, Terminal, VoiceDownload
 from tests.conftest import ROOT
-from tests.fakes import FakeDownloader, FakeSystem, FakeVision, StepClock
+from tests.fakes import FakeDownloader, FakeEmbedder, FakeSystem, FakeVision, StepClock
 from tests.pokeapi_fixtures import SPECIES_COUNT, fake_pokeapi
 
 # Invented secrets, distinctive enough to search for in every file.
@@ -100,6 +100,8 @@ class World:
         self.clock = StepClock()
         self.vision = FakeVision()
         self.vision_envs: list[dict[str, str]] = []
+        self.embedder = FakeEmbedder()
+        self.embedder_envs: list[dict[str, str]] = []
         self.answers: list[str] = []
         self.secrets: list[str] = []
         self.prompts: list[str] = []
@@ -116,11 +118,17 @@ class World:
             self.vision_envs.append(dict(env))
             return self.vision
 
+        def embedder_for(preset: VisionPreset, env: Mapping[str, str]) -> FakeEmbedder | None:
+            """Like the real one: only a Cloudflare preset (with an Account ID) has an Embedder."""
+            self.embedder_envs.append(dict(env))
+            return self.embedder if preset.account_id_env else None
+
         return pokedex_setup.setup(
             Options(**options),  # type: ignore[arg-type]
             self.paths,
             system=self.system,
             vision_for=vision_for,
+            embedder_for=embedder_for,
             downloader=self.downloader,
             pokeapi=self.pokeapi,
             clock=self.clock,
@@ -358,7 +366,7 @@ def test_everything_works_non_interactively_from_flags_and_environment(world: Wo
     assert config.language.boot == Language.IT
     assert world.env_file() == FREE_ENV
     assert world.vision_envs == [FREE_ENV]
-    jpeg, prompt = world.vision.asked[0]
+    prompt, jpeg = world.vision.asked[0]
     assert jpeg == pokedex_setup.solid_jpeg() and prompt == pokedex_setup.CHECK_PROMPT
     assert (world.data_dir / "terms-accepted").read_text().strip() == pokedex_setup.TERMS_VERSION
 
@@ -753,6 +761,54 @@ def test_prefetch_fills_the_dex_with_a_progress_bar(world: World) -> None:
     assert (
         "✔ Prefetch" in world.output() and f"Dex filled: {SPECIES_COUNT} Species" in world.output()
     )
+
+
+def test_with_the_free_preset_prefetch_embeds_with_the_saved_secrets(world: World) -> None:
+    install_free(world)
+
+    assert dex_module.has_embeddings(world.data_dir)
+    assert world.embedder.embedded  # every Form with an Artwork
+    assert world.embedder_envs[-1] == FREE_ENV  # read back from the env file
+    assert f"Dex filled: {SPECIES_COUNT} Species, with embeddings" in world.output()
+
+
+def test_with_the_paid_preset_prefetch_embeds_nothing(world: World) -> None:
+    world.env = {"OPENAI_API_KEY": OPENAI_KEY}
+    world.vision.replies = ["Blue"]
+    assert world.run(accept_terms=True, preset="paid", language="en", interactive=False) == OK
+
+    assert dex_module.is_complete(world.data_dir)
+    assert not dex_module.has_embeddings(world.data_dir)
+    assert world.embedder.embedded == []
+    assert f"Dex filled: {SPECIES_COUNT} Species" in world.output()
+    assert "with embeddings" not in world.output()
+
+
+def test_an_embedding_failure_names_its_cause_and_a_rerun_resumes(world: World) -> None:
+    world.embedder.failure = VisionError(429, "quota")
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+
+    assert world.run(**NON_INTERACTIVE_FREE) == FAILED
+    assert "the embeddings stopped (HTTP 429: today's free allowance is used up" in world.output()
+    assert not world.system.active
+
+    world.embedder.failure = None
+    assert world.run(interactive=False) == OK
+    assert dex_module.has_embeddings(world.data_dir)
+
+
+def test_switching_to_the_free_preset_refills_a_dex_without_embeddings(world: World) -> None:
+    world.env = {"OPENAI_API_KEY": OPENAI_KEY}
+    world.vision.replies = ["Blue"]
+    assert world.run(accept_terms=True, preset="paid", language="en", interactive=False) == OK
+    world.env = dict(FREE_ENV)
+    world.vision.replies = ["Blue"]
+
+    assert world.run(preset="free", reconfigure=True, interactive=False) == OK
+
+    assert "Dex rebuilt with embeddings" in world.output()
+    assert dex_module.has_embeddings(world.data_dir)
 
 
 def test_the_service_is_not_started_before_prefetch_completes(world: World) -> None:

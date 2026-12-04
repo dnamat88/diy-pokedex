@@ -8,7 +8,7 @@ import queue
 import shutil
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -250,21 +250,42 @@ class FakeSynth:
 class FakeVision:
     """Replies with whatever the test scripted, in order.
 
-    Close ``thinking`` to keep a Recognition in progress.
+    ``asked`` holds each message's parts. Close ``thinking`` to keep a Recognition in progress.
     """
 
     def __init__(self) -> None:
         self.replies: list[str | Exception] = []
-        self.asked: list[tuple[bytes, str]] = []
+        self.asked: list[tuple[str | bytes, ...]] = []
         self.thinking = Gate()
 
-    def ask(self, jpeg: bytes, prompt: str) -> str:
-        self.asked.append((jpeg, prompt))
+    def ask(self, parts: Sequence[str | bytes]) -> str:
+        self.asked.append(tuple(parts))
         self.thinking.pass_through()
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+
+class FakeEmbedder:
+    """Gives each picture the embedding the test put in ``embeddings`` (else ``default``).
+
+    ``embedded`` lists every picture asked for, in order. Set ``failure`` to raise it instead.
+    """
+
+    def __init__(self, default: Sequence[float] = (0.0, 0.0, 1.0)) -> None:
+        self.embeddings: dict[bytes, Sequence[float]] = {}
+        self.default = default
+        self.embedded: list[bytes] = []
+        self.failure: Exception | None = None
+        self._lock = threading.Lock()
+
+    def embed(self, jpeg: bytes) -> list[float]:
+        with self._lock:
+            self.embedded.append(jpeg)
+        if self.failure is not None:
+            raise self.failure
+        return list(self.embeddings.get(jpeg, self.default))
 
 
 class FakePokeAPI:
@@ -351,7 +372,10 @@ class FakePower:
 
 
 class FakePorts:
-    """All nine fakes, with typed access for tests and ``ports()`` for the app."""
+    """All ten fakes, with typed access for tests and ``ports()`` for the app.
+
+    ``embedder`` is None, like a preset without one, until a test sets a ``FakeEmbedder``.
+    """
 
     def __init__(self) -> None:
         self.camera = FakeCamera()
@@ -360,6 +384,7 @@ class FakePorts:
         self.speaker = FakeSpeaker()
         self.synth = FakeSynth()
         self.vision = FakeVision()
+        self.embedder: FakeEmbedder | None = None
         self.pokeapi = FakePokeAPI()
         self.clock = FakeClock()
         self.power = FakePower()
@@ -372,6 +397,7 @@ class FakePorts:
             speaker=self.speaker,
             synth=self.synth,
             vision=self.vision,
+            embedder=self.embedder,
             pokeapi=self.pokeapi,
             clock=self.clock,
             power=self.power,
