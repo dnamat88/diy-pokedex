@@ -164,6 +164,17 @@ class Dex:
             ).fetchone()
         return row[0] if row else None
 
+    def forms(self, dex_number: int) -> list[str]:
+        """The labels of a Species' Forms other than the Default Form, in the order
+        Prefetch stored them: PokeAPI's, which puts a Species' usual variant first."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT form FROM entries WHERE dex_number = ? AND form != ?"
+                " GROUP BY form ORDER BY MIN(rowid)",
+                (dex_number, DEFAULT_FORM),
+            ).fetchall()
+        return [form for (form,) in rows]
+
     def entry(self, dex_number: int, form: str | None, language: Language) -> Entry:
         """The Entry for a Species (or one of its Forms) in a Language.
 

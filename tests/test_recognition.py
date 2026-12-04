@@ -3,10 +3,12 @@ Vision and an invented Dex."""
 
 import json
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
-from pokedex.dex import Dex
+from pokedex.dex import Dex, DexWriter, EntryType
+from pokedex.language import Language
 from pokedex.ports import VisionError
 from pokedex.recognition import (
     FORM_WORDS,
@@ -18,7 +20,7 @@ from pokedex.recognition import (
     recognise,
     strip_prefix,
 )
-from tests.dex_fixtures import FROSTIAN, MOSSLING
+from tests.dex_fixtures import FROST, FROSTIAN, MOSSLING, frostian_artwork_png
 from tests.fakes import FakeCamera, FakeVision
 
 THRESHOLD = 0.6
@@ -242,6 +244,88 @@ def test_a_prefixed_name_the_dex_cannot_resolve_is_no_match(dex: Dex) -> None:
     prefix = sorted(REGIONAL_PREFIXES)[0]
     text = json.dumps({"species": f"{prefix} Nothingmon", "form": None, "confidence": 0.9})
     assert reply(text, dex) == NoMatch()
+
+
+@pytest.mark.parametrize(
+    ("species", "form"),
+    [
+        ("Mega Mossling", "mega"),
+        ("MEGA Mossling", "mega"),
+        ("Gigantamax Mossling", "gigantamax"),
+        ("Gmax Mossling", "gigantamax"),
+        ("Mega Mossling X", "mega x"),
+        ("Mega Mossling y", "mega y"),
+    ],
+)
+def test_a_mega_or_gigantamax_prefix_becomes_the_form(species: str, form: str) -> None:
+    assert strip_prefix(species, None) == ("Mossling", form)
+
+
+def test_a_mega_letter_completes_the_models_bare_mega_label() -> None:
+    assert strip_prefix("Mega Mossling Y", "mega") == ("Mossling", "mega y")
+
+
+def test_a_mega_prefixed_species_is_a_match_with_its_form(dex: Dex, tmp_path: Path) -> None:
+    add_forms(tmp_path / "data", "mega x", "mega y")
+    text = json.dumps({"species": "Mega Mossling Y", "form": None, "confidence": 0.9})
+    assert reply(text, dex) == Match(dex_number=MOSSLING, form="mega y", uncertain=False)
+
+
+# --- A Form label with fewer words than the stored one --------------------------
+
+
+def add_forms(data_dir: Path, *labels: str) -> None:
+    """More invented Forms of Mossling, stored in this order."""
+    with DexWriter(data_dir) as writer:
+        for label in labels:
+            for language in Language:
+                writer.add_entry(
+                    MOSSLING,
+                    label,
+                    language,
+                    name=f"Mossling ({label})",
+                    types=(EntryType(FROST, "Frost"),),
+                    description=None,
+                    artwork_png=frostian_artwork_png(),
+                )
+
+
+def mossling_as(form: str) -> str:
+    return json.dumps({"species": "Mossling", "form": form, "confidence": 0.9})
+
+
+def test_a_label_the_dex_stores_with_more_words_is_that_stored_form(
+    dex: Dex, tmp_path: Path
+) -> None:
+    add_forms(tmp_path / "data", "spiky gigantamax")
+    result = reply(mossling_as("Gmax"), dex)
+    assert result == Match(dex_number=MOSSLING, form="spiky gigantamax", uncertain=False)
+
+
+def test_of_several_stored_forms_holding_the_label_the_first_stored_wins(
+    dex: Dex, tmp_path: Path
+) -> None:
+    add_forms(tmp_path / "data", "sleepy gigantamax", "spiky gigantamax")
+    result = reply(mossling_as("gigantamax"), dex)
+    assert result == Match(dex_number=MOSSLING, form="sleepy gigantamax", uncertain=False)
+
+
+def test_an_exact_stored_label_wins_over_longer_ones(dex: Dex, tmp_path: Path) -> None:
+    add_forms(tmp_path / "data", f"{FROSTIAN} calm")
+    result = reply(mossling_as(FROSTIAN), dex)
+    assert result == Match(dex_number=MOSSLING, form=FROSTIAN, uncertain=False)
+
+
+def test_the_labels_words_must_all_be_whole_words_of_the_stored_one(
+    dex: Dex, tmp_path: Path
+) -> None:
+    add_forms(tmp_path / "data", "megaton")
+    # No stored Form holds the word: the label stays, and the Card shows the
+    # Default Form flagged form_unknown.
+    assert reply(mossling_as("mega"), dex) == Match(MOSSLING, "mega", uncertain=False)
+    assert reply(mossling_as("frostian wild"), dex) == Match(
+        MOSSLING, "frostian wild", uncertain=False
+    )
 
 
 @pytest.mark.parametrize("species", ["null", '""'])

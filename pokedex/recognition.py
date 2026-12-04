@@ -9,10 +9,13 @@ it, so the screen can move on to "Looking…").
 structured JSON: English Species name, Form label, Confidence and the box around
 the Subject. Only the last JSON object in the reply counts: where the model
 "corrects itself", the correction wins. A short Form word is spelled out the way
-the Dex stores it ("galar" → galarian, "gmax" → gigantamax). A regional prefix on
-the Species name is stripped and becomes the Form ("Alolan Mossling" → Species
-Mossling, Form alolan). The model's Dex number, if it sends one, is never
-trusted: the Dex number always comes from the Dex.
+the Dex stores it ("galar" → galarian, "gmax" → gigantamax). A Form prefix on
+the Species name (regional, Mega or Gigantamax) is stripped and becomes the Form
+("Alolan Mossling" → Species Mossling, Form alolan; "Mega Mossling X" → Form
+mega x). A Form label the Dex does not store for that Species stands for the
+first stored Form holding all its words ("galarian" → galarian standard), if any.
+The model's Dex number, if it sends one, is never trusted: the Dex number always
+comes from the Dex.
 
 **With an Embedder and a Dex holding embeddings** (the Free preset):
 
@@ -107,6 +110,11 @@ _DEFAULT_FORM_LABELS = {"", "default", "normal", "null", "none"}
 # Words a model may put in front of a Species name to name a regional Form.
 # The Form label is the word itself, in lower case.
 REGIONAL_PREFIXES = frozenset({"alolan", "galarian", "hisuian", "paldean"})
+
+# Words a model may put in front of a Species name to name a Mega or Gigantamax Form.
+# A Mega Form's letter, if any, comes after the name ("Mega Mossling X").
+FORM_PREFIXES = REGIONAL_PREFIXES | {"mega", "gigantamax"}
+_MEGA_LETTERS = {"x", "y"}
 
 # Short words for a Form (PokeAPI's, and some models'), as the Form label spells them out.
 # Prefetch writes the Dex's Form labels with this table too, and a complete Dex is never
@@ -239,7 +247,19 @@ def _resolve(species: str, form: str | None, dex: Dex) -> tuple[int, str | None]
     if dex_number is None:
         species, form = strip_prefix(species, form)
         dex_number = dex.find(species)
-    return None if dex_number is None else (dex_number, form)
+    if dex_number is None:
+        return None
+    return dex_number, _stored_form(form, dex.forms(dex_number))
+
+
+def _stored_form(form: str | None, stored: Sequence[str]) -> str | None:
+    """The stored Form a label names: the label itself if stored, else the first
+    stored Form holding all its words, else the label unchanged (the Dex then shows
+    the Default Form, flagged ``form_unknown``)."""
+    if form is None or form in stored:
+        return form
+    words = set(form.split())
+    return next((label for label in stored if words <= set(label.split())), form)
 
 
 def _candidates(ranked: Sequence[Similar], named: int | None) -> list[Similar]:
@@ -323,17 +343,23 @@ def _boxed(frame: bytes, box: Any) -> bytes | None:
 def strip_prefix(species: str, form: str | None) -> tuple[str, str | None]:
     """Split a Form prefix off a Species: ``("Alolan Mossling", None) -> ("Mossling", "alolan")``.
 
-    The prefix is a regional one, short or not (``"Alola Mossling"`` gives Form
-    alolan too), or the Form label the model gave (``("Alolan Mossling", "alolan")``
-    strips it too). A Form label the model gave wins over the prefix. A name with
-    no such prefix comes back unchanged.
+    The prefix is a regional, Mega or Gigantamax one, short or not (``"Alola
+    Mossling"`` gives Form alolan, ``"Gmax Mossling"`` gigantamax), or the Form
+    label the model gave (``("Alolan Mossling", "alolan")`` strips it too). A Mega
+    Form's letter after the name goes into the Form (``"Mega Mossling X"`` gives
+    mega x). A Form label the model gave wins over the prefix, unless it is the
+    prefix alone. A name with no such prefix comes back unchanged.
     """
     first, _, rest = species.strip().partition(" ")
     prefix = first.casefold()
     prefix = FORM_WORDS.get(prefix, prefix)
-    if not rest.strip() or (prefix not in REGIONAL_PREFIXES and prefix != form):
+    rest = rest.strip()
+    if not rest or (prefix not in FORM_PREFIXES and prefix != form):
         return species, form
-    return rest.strip(), form or prefix
+    name, _, letter = rest.rpartition(" ")
+    if prefix == "mega" and name and letter.casefold() in _MEGA_LETTERS:
+        rest, prefix = name, f"mega {letter.casefold()}"
+    return rest, prefix if form is None or prefix.startswith(f"{form} ") else form
 
 
 def _capture(camera: Camera) -> bytes:
