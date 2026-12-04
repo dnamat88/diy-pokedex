@@ -37,11 +37,22 @@ The outcome of a successful Recognition: a Species, plus a Form when it is not t
 The outcome of a Recognition that finds no Species in the Frame.
 
 **Confidence**:
-How sure a Recognition is of its Match.
+How sure a Recognition is of its Match. With the Embedding search it comes from the Margin and the Pick, not from the figure the model reports (which says 1 on wrong answers too); without it, from that figure.
 
 **Uncertain match**:
-A Match whose Confidence is below the threshold. It is still a Match, never a No match: its Card is shown and read aloud, marked as uncertain.
+A Match the Recognition is not sure of. With the Embedding search: the Pick named another Species than the search's first Form, or the Pick timed out. Without it: the model's Confidence is below the threshold. It is still a Match, never a No match: its Card is shown and read aloud, marked as uncertain.
 _Avoid_: Weak match, Guess
+
+**Embedding search**:
+Ranking every Form in the Dex by how much its Reference looks like the Frame, done on the device. It compares embeddings: lists of numbers an online model makes from a picture, close for pictures that look alike. Only the Free preset has one.
+_Avoid_: Retrieval, Vector search, Similarity search
+
+**Margin**:
+How far the Embedding search's first Form is ahead of the closest Form of another Species. At or above the threshold, the first Form is the Match and no Pick is asked.
+
+**Pick**:
+The model choosing which of a few numbered References (at most 8, each with its name) the Subject is, or none. Asked only when the Margin is below the threshold.
+_Avoid_: Rerank, Vote
 
 **Scan failure**:
 A Scan that could not complete, such as no network, exhausted quota or a broken camera. Distinct from a No match: nothing was looked at, rather than nothing was found.
@@ -72,6 +83,10 @@ _Avoid_: ID, Index
 **Artwork**:
 The official picture of a Species or Form shown on the Card.
 _Avoid_: Sprite, Picture, Image
+
+**Reference**:
+A Form's Artwork on a white square, kept in the Dex with its embedding: what the Embedding search compares the Frame to, and what the model sees in a Pick.
+_Avoid_: Gallery image, Template
 
 **Card**:
 An Entry as rendered on the screen.

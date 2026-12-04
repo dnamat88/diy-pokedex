@@ -5,21 +5,30 @@ pre-resized Artwork PNG per Species or Form. The file carries a schema
 version; a different version means a fresh Prefetch, never a migration. It
 also records when Prefetch finished: a half-filled Dex is never opened.
 
+A Dex filled with an Embedder (the Free preset) also holds, per Form with an
+Artwork, its Reference (the Artwork on white, a JPEG) and the Reference's
+embedding, unit length. ``search`` ranks every Form by how much its Reference
+looks like a picture: the embedding search. It runs on the device, in plain
+Python (``math.sumprod``), and keeps the embeddings in memory once read.
+
 Reading (``Dex``) is safe from any thread: each call opens its own read-only
 connection. Writing (``DexWriter``) is for Prefetch and test fixtures.
 """
 
 import json
+import math
 import shutil
 import sqlite3
-from collections.abc import Iterator
+import threading
+from array import array
+from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from pokedex.language import Language
 
-SCHEMA_VERSION = 2  # 2: the "complete" mark
+SCHEMA_VERSION = 3  # 2: the "complete" mark; 3: embeddings and References
 DEX_FILE = "dex.sqlite"
 ARTWORK_DIR = "artwork"
 DEFAULT_FORM = ""  # how the Default Form is stored
@@ -39,6 +48,13 @@ CREATE TABLE entries (
     description TEXT NOT NULL,  -- '' for a Form that has none of its own
     artwork TEXT NOT NULL,   -- file name in the artwork directory
     PRIMARY KEY (dex_number, form, language)
+);
+CREATE TABLE embeddings (
+    dex_number INTEGER NOT NULL REFERENCES species (dex_number),
+    form TEXT NOT NULL,      -- DEFAULT_FORM or a Form label
+    embedding BLOB NOT NULL, -- float32 in this machine's byte order, unit length
+    reference TEXT NOT NULL, -- file name of the Reference in the artwork directory
+    PRIMARY KEY (dex_number, form)
 );
 """
 
@@ -67,6 +83,23 @@ class Entry:
     form_unknown: bool = False  # a Form was asked for that the Dex does not have
 
 
+@dataclass(frozen=True)
+class Similar:
+    """A Form, and how much its Reference looks like the picture searched with (cosine)."""
+
+    dex_number: int
+    form: str | None  # a Form label, or None for the Default Form
+    similarity: float
+
+
+def unit(vector: Sequence[float]) -> list[float]:
+    """The vector scaled to length 1, so a dot product is the cosine similarity."""
+    length = math.sqrt(math.sumprod(vector, vector))
+    if not length:
+        raise ValueError("an embedding of zeros")
+    return [x / length for x in vector]
+
+
 def lookup_key(name: str) -> str:
     """How Species names are compared: case and spacing do not matter."""
     return " ".join(name.casefold().split())
@@ -86,6 +119,42 @@ class Dex:
             )
         if not is_complete(data_dir):
             raise DexError("the Dex is only partly filled; run ./setup.sh to finish it")
+        self._embeddings: list[tuple[int, str, array[float]]] | None = None
+        self._embeddings_read = threading.Lock()
+
+    def has_embeddings(self) -> bool:
+        """Whether Prefetch stored embeddings: without them there is no embedding search."""
+        return has_embeddings(self._dir)
+
+    def search(self, embedding: Sequence[float]) -> list[Similar]:
+        """Every Form with an embedding, the most similar to ``embedding`` first.
+
+        ``embedding`` must be unit length, from the model that filled the Dex.
+        """
+        scored = (
+            (math.sumprod(vector, embedding), number, form) for number, form, vector in self._all()
+        )
+        ranked = sorted(scored, reverse=True)
+        return [Similar(number, form or None, score) for score, number, form in ranked]
+
+    def reference(self, dex_number: int, form: str | None) -> bytes:
+        """The Reference of a Form (JPEG): what the model sees when it picks."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT reference FROM embeddings WHERE dex_number = ? AND form = ?",
+                (dex_number, form or DEFAULT_FORM),
+            ).fetchone()
+        if row is None:
+            raise DexError(f"no Reference for Dex number {dex_number}, Form {form!r}")
+        return (self._dir / ARTWORK_DIR / row[0]).read_bytes()
+
+    def _all(self) -> list[tuple[int, str, "array[float]"]]:
+        with self._embeddings_read:
+            if self._embeddings is None:
+                with self._connect() as db:
+                    rows = db.execute("SELECT dex_number, form, embedding FROM embeddings")
+                    self._embeddings = [(n, f, array("f", blob)) for n, f, blob in rows]
+            return self._embeddings
 
     def find(self, species_name: str) -> int | None:
         """The Dex number of the Species with this English name, or None."""
@@ -161,6 +230,11 @@ def is_complete(data_dir: Path) -> bool:
     return _meta(data_dir, "complete") == "1"
 
 
+def has_embeddings(data_dir: Path) -> bool:
+    """Whether the Dex in ``data_dir`` is (being) filled with embeddings."""
+    return _meta(data_dir, "embeddings") == "1"
+
+
 def discard(data_dir: Path) -> None:
     """Delete the Dex and its Artwork, so the next Prefetch starts afresh.
 
@@ -178,7 +252,8 @@ class DexWriter:
     never leaves half a Species behind.
     """
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, *, embeddings: bool = False) -> None:
+        """``embeddings``: whether a fresh Dex will hold embeddings (ignored when resuming)."""
         self._dir = data_dir
         (data_dir / ARTWORK_DIR).mkdir(parents=True, exist_ok=True)
         path = data_dir / DEX_FILE
@@ -186,8 +261,12 @@ class DexWriter:
         self._db = sqlite3.connect(path)
         if fresh:
             self._db.executescript(_SCHEMA)
-            self._db.execute(
-                "INSERT INTO meta (key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+            self._db.executemany(
+                "INSERT INTO meta (key, value) VALUES (?, ?)",
+                [
+                    ("schema_version", str(SCHEMA_VERSION)),
+                    ("embeddings", "1" if embeddings else "0"),
+                ],
             )
 
     def add_species(self, dex_number: int, english_name: str) -> None:
@@ -224,6 +303,19 @@ class DexWriter:
                 description or "",
                 artwork,
             ),
+        )
+
+    def add_embedding(
+        self, dex_number: int, form: str | None, embedding: Sequence[float], reference_jpeg: bytes
+    ) -> None:
+        """Add a Form's Reference and its embedding (scaled here to unit length)."""
+        form = form or DEFAULT_FORM
+        reference = f"{dex_number}-{form or 'default'}.reference.jpg"
+        (self._dir / ARTWORK_DIR / reference).write_bytes(reference_jpeg)
+        self._db.execute(
+            "INSERT OR REPLACE INTO embeddings (dex_number, form, embedding, reference)"
+            " VALUES (?, ?, ?, ?)",
+            (dex_number, form, array("f", unit(embedding)).tobytes(), reference),
         )
 
     def species_numbers(self) -> set[int]:

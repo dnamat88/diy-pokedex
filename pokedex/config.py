@@ -14,6 +14,10 @@ from typing import Any
 
 from pokedex.language import Language
 
+# Margin above which the embedding search alone decides a Scan (see recognition.py).
+# Measured: no non-Pokémon photo reached 0.032, so 0.035 leaves a little headroom.
+DEFAULT_MARGIN_THRESHOLD = 0.035
+
 # The panel takes about 30 ms per picture on a Pi 3B+; more than this only queues up.
 MAX_PREVIEW_FPS = 20
 
@@ -54,8 +58,10 @@ class VisionPreset:
 @dataclass(frozen=True)
 class RecognitionConfig:
     preset: str
-    confidence_threshold: float
+    confidence_threshold: float  # only without an embedding search (no Embedder)
     presets: dict[str, VisionPreset]
+    # Optional: a config.toml from before the embedding search has none (setup keeps it).
+    margin_threshold: float = DEFAULT_MARGIN_THRESHOLD
 
 
 @dataclass(frozen=True)
@@ -180,6 +186,11 @@ def parse(raw: dict[str, Any]) -> Config:
             preset=rec.str("preset"),
             confidence_threshold=rec.float("confidence_threshold"),
             presets={name: _flat(VisionPreset, presets.table(name)) for name in presets.keys()},
+            margin_threshold=(
+                rec.float("margin_threshold")
+                if "margin_threshold" in rec.keys()
+                else DEFAULT_MARGIN_THRESHOLD
+            ),
         ),
         paths=PathsConfig(data_dir=Path(t.table("paths").str("data_dir")).expanduser()),
         reading=_flat(ReadingConfig, t.table("reading")),
@@ -205,6 +216,8 @@ def _check(config: Config) -> None:
             f"recognition.preset: {config.recognition.preset!r} is not one of "
             f"{sorted(config.recognition.presets)}"
         )
+    if not 0 < config.recognition.margin_threshold < 1:
+        raise ConfigError("recognition.margin_threshold: need more than 0 and less than 1")
     if not 0 < config.gestures.hold_s < config.gestures.long_hold_s:
         raise ConfigError("gestures: need 0 < hold_s < long_hold_s")
     if config.timing.no_match_s <= 0:

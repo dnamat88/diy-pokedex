@@ -139,6 +139,8 @@ A word with a capital letter, such as Scan, Frame, Card, Entry or Voice, has one
 
 The device does not recognise Pokémon by itself. At every Scan (one Press of the button) it takes **one photo**, called a Frame, and sends it over the internet to an online AI (artificial intelligence) service, which answers with the name of the Pokémon it sees. The boot screen says so: "Recognition by AI (online)".
 
+With the Free preset the device also does an **embedding search**: an online model turns the Frame into a list of numbers, and the device compares them with the numbers of every official Artwork, made once during setup. When one Artwork is clearly the closest, that is the answer. When it is not, the AI is shown the few closest Artworks, each with its name, and the Frame last, and asked which one it is. So in one Scan the Frame (and a cut-out of the Pokémon in it) can go to the service up to three times. A "?" after the name means the AI and the search disagreed.
+
 > [!IMPORTANT]
 > The Frame leaves your home. Point the camera at the toy or trading card, not at people or private things.
 
@@ -170,9 +172,9 @@ Setup asks you to choose one. You can switch later with `./setup.sh --reconfigur
 | Price | Free allowance only (going beyond it needs Cloudflare's Workers Paid plan, at least 5 USD a month; this project does not use it) | 0.25 USD per million input tokens, 2.00 USD per million output tokens. Our estimate: a fraction of a cent per Scan, not yet measured |
 | Your Frames | Not used to train AI ([Cloudflare: Workers AI privacy](https://developers.cloudflare.com/workers-ai/platform/privacy/)) | Not used to train AI unless you opt in; kept up to 30 days for abuse monitoring ([OpenAI: enterprise privacy](https://openai.com/enterprise-privacy/)) |
 | Terms | [Cloudflare terms](https://www.cloudflare.com/terms/) | [OpenAI Services Agreement](https://openai.com/policies/services-agreement/): minors only with a parent's or guardian's consent |
-| Recognition | Measured on 23 web photos: 20 right. Toys are the hardest case | Not measured: chosen on trust in OpenAI's vision quality |
+| Recognition | Measured on 27 photos of toys, plush, cards and stickers: about 4 in 5 right (22), every regional Form right (6 of 6), one wrong Pokémon named; the others say "not recognised" | Not measured: chosen on trust in OpenAI's vision quality. No embedding search |
 
-**How many free Scans a day?** About **2,000**. One Scan uses about 430 tokens in (the prompt and the Frame) and about 25 out, which is about **4.5 Neurons** at Cloudflare's prices for this model. The Frame's size does not change it: the model counts every image the same. Measured on 2026-11-28 from the token counts Workers AI returns, and in line with an earlier test of 23 photos (about 5 Neurons per Scan on the Cloudflare dashboard).
+**How many free Scans a day?** About **650**, at worst about **400**. The question about the Frame costs about **4.5 Neurons** (about 430 tokens in, 25 out; measured on 2026-11-28 from the token counts Workers AI returns). The embedding search adds about 0.1. About 6 Scans in 10 also need the AI to choose among the closest Artworks, with up to 9 pictures: about 20 Neurons more. That makes about **15 Neurons** a Scan on average, 24 at most: an estimate from the 2026-12 measurements behind it, not yet counted on a device. Setup also spends about 50 Neurons once, to make the numbers of every Artwork.
 
 That is far more than a child does in a day. When the allowance runs out the device shows "!" and "Daily limit reached" until 00:00 UTC; nothing is charged.
 
@@ -282,7 +284,7 @@ Setup runs in **phases** and prints ✔ or ✘ for each, with its time:
 5. **Settings**: asks Free or Paid, and the Language the device starts in (English, French or Italian).
 6. **Credentials**: asks for your token and Account ID (Free) or your API key (Paid). What you type is hidden. Setup then makes **one real call** with a plain coloured test picture, to check them. If something is wrong it says what (key, Account ID, quota, network) and asks again.
 7. **Voices**: downloads the three Voices (English, French, Italian) and checks each file.
-8. **Prefetch**: downloads every Pokémon's Entries (names, Descriptions and Artwork) from PokeAPI. This is the long one, with a progress bar. If it stops, run `./setup.sh` again: it carries on where it stopped.
+8. **Prefetch**: downloads every Pokémon's Entries (names, Descriptions and Artwork) from PokeAPI. With the Free preset it also asks Cloudflare for the numbers of every Artwork, for the embedding search (about 50 Neurons, once). This is the long one, with a progress bar. If it stops, run `./setup.sh` again: it carries on where it stopped.
 9. **Service**: installs the Pokédex as a service that starts at boot, with permission to power off and nothing more.
 10. **Self-test**: checks how fast the device starts (under 5 seconds to the first screen), the screen, the camera, each Voice and the button. You should see a test pattern and hear one sentence per Language. Under setup it runs without asking you anything, so nobody checks the screen by eye and no button presses are asked for: run `.venv/bin/python -m pokedex selftest` yourself (service stopped) for the full interactive check.
 11. **Start**: starts the Pokédex.
@@ -390,7 +392,7 @@ The last line names the phase and the command to rerun. Fix the cause, then run 
 | Settings | `--preset` or `--language` differ from the saved `config.toml`; a mistyped preset; `--non-interactive` without `--preset` | `./setup.sh --reconfigure` to change them, or pass `--preset free` or `--preset paid` |
 | Credentials | The token, key or Account ID is wrong (HTTP 401/403/404), the daily allowance or credit is used up (402/429), or no internet. With `--non-interactive`: the environment variable is not set | Check the token has Workers AI Read **and** Edit and the Account ID is yours (not the Zone ID); for OpenAI, check the key and the credit. Then `./setup.sh --reconfigure` |
 | Voices | A download failed, or a file's checksum did not match | Check the internet, then `./setup.sh` (it downloads the damaged file again) |
-| Prefetch | PokeAPI stopped answering or the internet dropped | `./setup.sh`: it resumes where it stopped |
+| Prefetch | PokeAPI stopped answering or the internet dropped; or "the embeddings stopped": Cloudflare refused, the internet dropped, or today's Neurons are used up | `./setup.sh`: it resumes where it stopped. If the Neurons are used up, wait until 00:00 UTC first |
 | Service | `sudo` failed while writing the service, the polkit rule or the groups | Read the message above the ✘, then `./setup.sh` |
 | Self-test | A check failed: Screen (wiring, rotation), Camera (cable), a Voice (speaker, amplifier) | Check the wiring in [docs/hardware.md](docs/hardware.md), then `./setup.sh`. To see each check: `sudo systemctl stop pokedex` then `.venv/bin/python -m pokedex selftest` |
 | Start | The service crashed right after starting | See why with `journalctl -u pokedex -b`, then `./setup.sh` |

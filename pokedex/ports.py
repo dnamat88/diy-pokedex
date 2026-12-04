@@ -1,4 +1,4 @@
-"""The nine ports: everything the app needs from hardware, the network and time.
+"""The ten ports: everything the app needs from hardware, the network and time.
 
 Each port is a ``typing.Protocol``. Real adapters live in ``pokedex.adapters``
 and are thin, with no logic, because CI cannot test them. Tests use fakes from
@@ -6,7 +6,7 @@ and are thin, with no logic, because CI cannot test them. Tests use fakes from
 library (ruff enforces this).
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -80,24 +80,38 @@ class Synth(Protocol):
 
 
 class VisionError(Exception):
-    """The vision service gave no reply text.
+    """The vision service gave no reply.
 
     ``status`` is the HTTP status of the error response, or None when no response
-    arrived at all (no network, DNS, TLS, timeout).
+    arrived at all (no network, DNS, TLS, timeout). ``timed_out`` says the service
+    took longer than the adapter waits.
     """
 
-    def __init__(self, status: int | None, detail: str = "") -> None:
+    def __init__(self, status: int | None, detail: str = "", *, timed_out: bool = False) -> None:
         super().__init__(f"HTTP {status}: {detail}" if status is not None else detail)
         self.status = status
+        self.timed_out = timed_out
 
 
 class Vision(Protocol):
-    def ask(self, jpeg: bytes, prompt: str) -> str:
-        """Send a Frame and a prompt to the vision model; return its raw reply text.
+    def ask(self, parts: Sequence[str | bytes]) -> str:
+        """Send one message to the vision model; return its raw reply text.
+
+        ``parts`` is the message in order: text (``str``) and pictures (JPEG
+        ``bytes``), so a question can show several pictures, each with its caption.
 
         Raises ``VisionError`` when the service answers with an error or cannot be
         reached. A transport ``OSError`` may also escape; it means the same as
         ``VisionError(None)``.
+        """
+        ...
+
+
+class Embedder(Protocol):
+    def embed(self, jpeg: bytes) -> list[float]:
+        """The embedding of a picture: numbers that are close for pictures that look alike.
+
+        Every picture gets as many numbers, from the same model. Raises like ``Vision.ask``.
         """
         ...
 
@@ -141,6 +155,7 @@ class Ports:
     speaker: Speaker
     synth: Synth
     vision: Vision
+    embedder: Embedder | None  # None: the preset's provider has no embedding model
     pokeapi: PokeAPI
     clock: Clock
     power: Power

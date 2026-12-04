@@ -16,8 +16,10 @@ from pokedex import dex as dex_module
 from pokedex.config import Config
 from pokedex.dex import ARTWORK_DIR, DEX_FILE, Dex, DexError, DexWriter, EntryType
 from pokedex.language import Language
+from pokedex.ports import VisionError
 from pokedex.prefetch import (
     PACE_S,
+    REFERENCE,
     ProgressBar,
     choose_description,
     clean_text,
@@ -26,7 +28,15 @@ from pokedex.prefetch import (
 )
 from pokedex.recognition import FORM_WORDS, Match, recognise
 from pokedex.screens import ARTWORK
-from tests.fakes import WAIT_S, FakeCamera, FakePokeAPI, FakePorts, FakeVision, sentences
+from tests.fakes import (
+    WAIT_S,
+    FakeCamera,
+    FakeEmbedder,
+    FakePokeAPI,
+    FakePorts,
+    FakeVision,
+    sentences,
+)
 from tests.harness import boot_to_idle, press, running
 from tests.pokeapi_fixtures import (
     MOSSLING,
@@ -181,7 +191,7 @@ def test_form_words_change_only_with_a_dex_schema_bump() -> None:
             "paldea": "paldean",
             "gmax": "gigantamax",
         },
-        2,
+        3,
     ), "FORM_WORDS changed: bump dex.SCHEMA_VERSION so devices refill their Dex"
 
 
@@ -215,8 +225,10 @@ def test_recognition_finds_a_form_written_with_a_hyphen(data_dir: Path) -> None:
     result = recognise(
         camera=FakeCamera(),
         vision=vision,
+        embedder=None,
         dex=Dex(data_dir),
         threshold=0.6,
+        margin_threshold=0.035,
         on_captured=lambda: None,
     )
     assert result == Match(dex_number=MOSSLING, form="mega x", uncertain=False)
@@ -435,3 +447,96 @@ def test_nothing_from_the_fixtures_is_real_pokeapi_data() -> None:
     api = fake_pokeapi()
     assert all(url.startswith("https://art.example/") for url in api.artworks)
     assert "pokeapi.co" not in json.dumps(api.resources)
+
+
+# Embeddings (#110)
+
+
+def run_embedding(api: FakePokeAPI, data_dir: Path, embedder: FakeEmbedder) -> None:
+    prefetch(api, data_dir, InstantClock(), embedder=embedder)
+
+
+def stored_forms(dex: Dex) -> set[tuple[int, str | None]]:
+    return {(s.dex_number, s.form) for s in dex.search([0.0, 0.0, 1.0])}
+
+
+def test_with_an_embedder_each_form_with_artwork_gets_a_reference_and_its_embedding(
+    data_dir: Path,
+) -> None:
+    embedder = FakeEmbedder()
+    run_embedding(fake_pokeapi(), data_dir, embedder)
+    dex = Dex(data_dir)
+    assert dex.has_embeddings()
+    # Sproutle has no Artwork, so nothing to embed; cosmetic variants are not Forms.
+    assert stored_forms(dex) == {
+        (PEBBLET, None),
+        (MOSSLING, None),
+        (MOSSLING, "frostian"),
+        (MOSSLING, "mega x"),
+    }
+    references = [dex.reference(n, form) for n, form in sorted(stored_forms(dex), key=str)]
+    assert sorted(embedder.embedded) == sorted(references)  # each Reference was embedded
+
+
+def test_a_reference_is_the_artwork_on_a_white_square(data_dir: Path) -> None:
+    run_embedding(fake_pokeapi(), data_dir, FakeEmbedder())
+    with Image.open(io.BytesIO(Dex(data_dir).reference(MOSSLING, "frostian"))) as reference:
+        assert reference.format == "JPEG"
+        assert reference.size == (REFERENCE, REFERENCE)
+        rgb = reference.convert("RGB")
+        assert all(channel > 245 for channel in rgb.getpixel((2, 2)))  # a white corner
+        r, g, b = rgb.getpixel((REFERENCE // 2, REFERENCE // 2))  # the frosted blob
+        assert b > r + 40
+
+
+def test_embeddings_are_stored_at_unit_length(data_dir: Path) -> None:
+    run_embedding(fake_pokeapi(), data_dir, FakeEmbedder(default=(3.0, 0.0, 4.0)))
+    [similarity] = {round(s.similarity, 6) for s in Dex(data_dir).search([0.6, 0.0, 0.8])}
+    assert similarity == 1.0
+
+
+def test_without_an_embedder_the_dex_has_no_embeddings(data_dir: Path) -> None:
+    run(fake_pokeapi(), data_dir)
+    dex = Dex(data_dir)
+    assert not dex.has_embeddings()
+    assert dex.search([1.0]) == []
+
+
+def test_a_complete_dex_without_embeddings_is_refilled_once_an_embedder_is_there(
+    data_dir: Path,
+) -> None:
+    run(fake_pokeapi(), data_dir)
+    api = fake_pokeapi()
+    run_embedding(api, data_dir, FakeEmbedder())
+    assert api.requests  # fetched again
+    assert len(stored_forms(Dex(data_dir))) == 4
+
+
+def test_a_complete_dex_with_embeddings_is_kept_without_an_embedder(data_dir: Path) -> None:
+    run_embedding(fake_pokeapi(), data_dir, FakeEmbedder())
+    api = fake_pokeapi()
+    run(api, data_dir)
+    assert api.requests == []
+    assert Dex(data_dir).has_embeddings()
+
+
+def test_a_half_filled_dex_is_not_resumed_with_or_without_embeddings_it_lacks(
+    data_dir: Path,
+) -> None:
+    api = fake_pokeapi()
+    api.drop_at = "pokemon-species/2"
+    with pytest.raises(OSError):
+        run(api, data_dir)  # some Species stored, without embeddings
+    run_embedding(fake_pokeapi(), data_dir, FakeEmbedder())
+    assert len(stored_forms(Dex(data_dir))) == 4  # every Species embedded, none left out
+
+
+def test_an_embedder_failure_stops_prefetch_and_a_rerun_resumes(data_dir: Path) -> None:
+    embedder = FakeEmbedder()
+    embedder.failure = VisionError(429, "quota")
+    with pytest.raises(VisionError):
+        run_embedding(fake_pokeapi(), data_dir, embedder)
+    assert not dex_module.is_complete(data_dir)
+    embedder.failure = None
+    run_embedding(fake_pokeapi(), data_dir, embedder)
+    assert len(stored_forms(Dex(data_dir))) == 4

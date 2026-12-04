@@ -58,7 +58,7 @@ def test_the_frame_goes_to_vision(config: Config, fakes: FakePorts, dex: Dex) ->
         boot_to_idle(fakes)
         press(fakes)
         fakes.display.wait_for(CARD + 1)
-    [(frame, _)] = fakes.vision.asked
+    [(_, frame)] = fakes.vision.asked
     assert frame == fakes.camera.capture()
 
 

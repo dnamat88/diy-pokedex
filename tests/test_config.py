@@ -123,3 +123,21 @@ def test_preview_fps_out_of_range_is_rejected(fps: int) -> None:
     raw["camera"]["preview_fps"] = fps
     with pytest.raises(ConfigError, match="camera.preview_fps"):
         config.parse(raw)
+
+
+def test_a_config_without_margin_threshold_gets_the_default() -> None:
+    raw = example()
+    del raw["recognition"]["margin_threshold"]  # a config.toml from before the embedding search
+    assert config.parse(raw).recognition.margin_threshold == config.DEFAULT_MARGIN_THRESHOLD
+
+
+def test_the_example_margin_threshold_is_the_default() -> None:
+    assert example()["recognition"]["margin_threshold"] == config.DEFAULT_MARGIN_THRESHOLD
+
+
+@pytest.mark.parametrize("margin", [0, -0.1, 1, 2])
+def test_a_margin_threshold_out_of_range_is_rejected(margin: float) -> None:
+    raw = example()
+    raw["recognition"]["margin_threshold"] = margin
+    with pytest.raises(ConfigError, match="recognition.margin_threshold"):
+        config.parse(raw)

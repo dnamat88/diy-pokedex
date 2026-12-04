@@ -16,7 +16,8 @@ Copy the list into the PR or release notes and tick it. Write down the measured 
 - [ ] Setup ends with every phase ✔ and "Press the button and point at a Pokémon", and prints the Voice credits.
 - [ ] Re-check the credential steps for **both** presets on the providers' websites; update the steps and every "checked on" date in the README. Restate or resolve the open doubts (Cloudflare payment card, OpenAI sign-up).
 - [ ] Check the gpt-5-mini price on OpenAI's pricing page and the Workers AI allowance on Cloudflare's; update the README if they changed.
-- [ ] Record how many Neurons one Scan uses (Cloudflare dashboard → Workers AI) and update the README's free Scans per day with the observed figure.
+- [ ] Record how many Neurons one Scan uses (Cloudflare dashboard → Workers AI) and update the README's free Scans per day with the observed figure. With the Free preset, count Scans with and without a Pick apart: `journalctl -u pokedex` logs `embedding search: margin …, no pick` or `pick among N` for each Scan.
+- [ ] (Free) Time a Scan from Press to Card, with and without a Pick; note the slowest. A Pick over 30 s shows an Uncertain match, not "!".
 
 ## 2. Setup behaviour
 

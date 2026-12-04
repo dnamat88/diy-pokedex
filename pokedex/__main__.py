@@ -128,7 +128,7 @@ def setup(args: argparse.Namespace) -> int:
     from pokedex.adapters.download import HttpDownloader
     from pokedex.adapters.pokeapi import HttpPokeAPI
     from pokedex.adapters.system import SubprocessSystem
-    from pokedex.adapters.vision import HttpVision
+    from pokedex.adapters.vision import HttpVision, embedder_for
 
     options = setup_module.Options(
         accept_terms=args.accept_terms,
@@ -144,6 +144,7 @@ def setup(args: argparse.Namespace) -> int:
         setup_module.Paths(config=args.config, example=EXAMPLE_CONFIG),
         system=SubprocessSystem(),
         vision_for=HttpVision,
+        embedder_for=embedder_for,
         downloader=HttpDownloader(),
         pokeapi=HttpPokeAPI(),
         clock=MonotonicClock(),
@@ -174,7 +175,7 @@ def real_ports(config: Config, display: Display) -> Ports:
     from pokedex.adapters.power import SystemdPower
     from pokedex.adapters.speaker import AplaySpeaker
     from pokedex.adapters.synth import VOICES_DIR, PiperSynth
-    from pokedex.adapters.vision import vision_from_config
+    from pokedex.adapters.vision import embedder_from_config, vision_from_config
 
     clock = MonotonicClock()
     return Ports(
@@ -184,6 +185,7 @@ def real_ports(config: Config, display: Display) -> Ports:
         speaker=AplaySpeaker(config.audio.device),
         synth=PiperSynth(config.paths.data_dir / VOICES_DIR),
         vision=vision_from_config(config.recognition, os.environ),
+        embedder=embedder_from_config(config.recognition, os.environ),
         pokeapi=HttpPokeAPI(),
         clock=clock,
         power=SystemdPower(),
