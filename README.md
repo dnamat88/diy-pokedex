@@ -84,7 +84,7 @@ flowchart LR
 
 - **One button.** Press to scan, hold to switch Language, keep holding to turn it off.
 - **Three Languages.** English, French and Italian, on the screen and aloud.
-- **Free to run.** The Free preset (Cloudflare Workers AI) allows about 2,000 Scans a day, with no payment card.
+- **Free to run.** The Free preset (Cloudflare Workers AI) allows about 550 Scans a day, with no payment card.
 - **Fast.** Under 5 seconds from power on to the first screen.
 - **Careful with data.** The camera picture you aim with never leaves the device. Logs never hold your key or your photos.
 - **About 100 EUR of parts** and one setup script that does the rest, with ✔ or ✘ for every phase.
@@ -174,7 +174,7 @@ Setup asks you to choose one. You can switch later with `./setup.sh --reconfigur
 | Terms | [Cloudflare terms](https://www.cloudflare.com/terms/) | [OpenAI Services Agreement](https://openai.com/policies/services-agreement/): minors only with a parent's or guardian's consent |
 | Recognition | Measured on 27 photos of toys, plush, cards and stickers: about 4 in 5 right (22), every regional Form right (6 of 6), one wrong Pokémon named; the others say "not recognised" | Not measured: chosen on trust in OpenAI's vision quality. No embedding search |
 
-**How many free Scans a day?** About **650**, at worst about **400**. The question about the Frame costs about **4.5 Neurons** (about 430 tokens in, 25 out; measured on 2026-11-28 from the token counts Workers AI returns). The embedding search adds about 0.1. About 6 Scans in 10 also need the AI to choose among the closest Artworks, with up to 9 pictures: about 20 Neurons more. That makes about **15 Neurons** a Scan on average, 24 at most: an estimate from the 2026-12 measurements behind it, not yet counted on a device. Setup also spends about 50 Neurons once, to make the numbers of every Artwork.
+**How many free Scans a day?** About **550**, at worst about **400**. Counted on a device on 2026-12-04: 15 Scans used about 270 Neurons, about **18 Neurons** a Scan (a small sample). The question about the Frame costs about **4.5 Neurons** (about 430 tokens in, 25 out; measured on 2026-11-28 from the token counts Workers AI returns). The embedding search adds about 0.1. About 7 Scans in 10 also need the AI to choose among the closest Artworks, with up to 9 pictures: about 20 Neurons more, so one Scan costs 24 at most. Setup also spends about 50 Neurons once, to make the numbers of every Artwork.
 
 That is far more than a child does in a day. When the allowance runs out the device shows "!" and "Daily limit reached" until 00:00 UTC; nothing is charged.
 
