@@ -97,3 +97,27 @@ def test_another_schema_version_is_refused(tmp_path: Path) -> None:
         db.execute("UPDATE meta SET value = '0' WHERE key = 'schema_version'")
     with pytest.raises(DexError, match="schema version 0"):
         Dex(tmp_path)
+
+
+def test_a_species_forms_are_its_stored_labels_in_the_order_prefetch_stored_them(
+    tmp_path: Path,
+) -> None:
+    seed_dex(tmp_path)
+    with DexWriter(tmp_path) as writer:
+        for label in ("frostian wild", "frostian calm"):
+            for language in Language:
+                writer.add_entry(
+                    MOSSLING,
+                    label,
+                    language,
+                    name=f"Mossling ({label})",
+                    types=(EntryType(FROST, "Frost"),),
+                    description=None,
+                    artwork_png=frostian_artwork_png(),
+                )
+    assert Dex(tmp_path).forms(MOSSLING) == [FROSTIAN, "frostian wild", "frostian calm"]
+
+
+def test_a_species_with_only_its_default_form_has_no_forms(tmp_path: Path) -> None:
+    dex = seed_dex(tmp_path)
+    assert dex.forms(MOSSLING + 1) == []
